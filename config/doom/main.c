@@ -16,6 +16,7 @@ extern char **environ;
 static const char policy[] =
     "(version 1)(allow default)"
     "(define (protect path) (deny file-read* file-write* (subpath (string-append (param \"ACCOUNT\") path))))"
+    "(if (equal? (param \"PROBE\") \"1\") (protect \"/.doom\"))"
     "(protect \"/.orca\")(protect \"/.orca-remote\")(protect \"/.claude\")(protect \"/.codex\")"
     "(protect \"/.claude.json\")(protect \"/Applications/Orca.app\")"
     "(protect \"/Library/Application Support/orca\")(protect \"/Library/Keychains\")"
@@ -45,15 +46,21 @@ static void directory(const char *path) {
 int main(int argc, char **argv) {
     struct passwd *pw = getpwuid(getuid());
     char account[PATH_MAX], root[PATH_MAX], home[PATH_MAX], data[PATH_MAX], tmp[PATH_MAX];
-    if (!pw || !realpath(pw->pw_dir, account) || strlen(account) + 32 >= PATH_MAX) return 1;
+    if (!pw || !realpath(pw->pw_dir, account) || strlen(account) + 48 >= PATH_MAX) return 1;
     const char *offline = getenv("DOOM_OFFLINE");
-    const char *params[] = {"ACCOUNT", account, "OFFLINE", offline ? offline : "0", NULL};
+    const char *probe = getenv("DOOM_PROBE");
+    if (probe && (!*probe || strlen(probe) != 12 || strspn(probe, "0123456789abcdef") != 12 ||
+                  !offline || strcmp(offline, "1") || !getenv("ORCA_BACKGROUND_LAUNCH") ||
+                  strcmp(getenv("ORCA_BACKGROUND_LAUNCH"), "1"))) return 1;
+    const char *params[] = {"ACCOUNT", account, "OFFLINE", offline ? offline : "0",
+                            "PROBE", probe ? "1" : "0", NULL};
     char *error = NULL;
     if (sandbox_init_with_parameters(policy, 0, params, &error)) {
         fprintf(stderr, "Cannot isolate Doom: %s\n", error ? error : strerror(errno));
         return 1;
     }
-    snprintf(root, sizeof root, "%s/.doom", account);
+    if (probe) snprintf(root, sizeof root, "%s/.cache/dm-%s", account, probe);
+    else snprintf(root, sizeof root, "%s/.doom", account);
     snprintf(home, sizeof home, "%s/home", root);
     snprintf(data, sizeof data, "%s/data", root);
     snprintf(tmp, sizeof tmp, "%s/tmp", root);
