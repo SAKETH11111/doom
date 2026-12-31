@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, powerMonitor, screen } from 'electron'
+import { app, BrowserWindow, nativeTheme, powerMonitor, screen } from 'electron'
 import { release } from 'node:os'
 import { desktopPreloadPath } from './desktop-bundle-paths'
 import { loadFrontend } from './custom-frontend/load'
@@ -149,7 +149,7 @@ export function createMainWindow(
         windowMaterial,
         pumpHiddenFrames,
         hasNativeTitleBarOverlay
-      )
+      ).concat(app.isPackaged ? ['--orca-file-drafts'] : [])
     }
   })
   rememberWindowMaterial(mainWindow, windowMaterial)

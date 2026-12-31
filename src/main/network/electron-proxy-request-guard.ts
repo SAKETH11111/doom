@@ -7,15 +7,11 @@ const PROXIED_SCHEME = /^(?:https?|wss?):/i
 /** Hold requests until the session's newest proxy policy settles. */
 export function installElectronProxyRequestGuard(
   proxySession: Session,
-  documentTrust?: (webContentsId: number, url: string) => boolean | undefined
+  allowRequest?: (details: Electron.OnBeforeRequestListenerDetails) => boolean
 ): void {
   // Electron allows only one onBeforeRequest listener per session.
   proxySession.webRequest.onBeforeRequest((details, callback) => {
-    if (
-      details.resourceType === 'mainFrame' &&
-      details.webContentsId !== undefined &&
-      documentTrust?.(details.webContentsId, details.url) === false
-    ) {
+    if (allowRequest?.(details) === false) {
       callback({ cancel: true })
       return
     }

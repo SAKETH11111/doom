@@ -9,6 +9,16 @@ export function mainDocumentTrust(id: number, url: string): boolean | undefined 
   return root === undefined ? undefined : isRendererDocumentNavigation(root, url)
 }
 
+export function allowMainDocumentRequest(
+  details: Electron.OnBeforeRequestListenerDetails
+): boolean {
+  return (
+    details.resourceType !== 'mainFrame' ||
+    details.webContentsId === undefined ||
+    mainDocumentTrust(details.webContentsId, details.url) !== false
+  )
+}
+
 export function setMainDocument(contents: WebContents, url: string): void {
   const id = contents.id
   if (!documents.has(id)) {

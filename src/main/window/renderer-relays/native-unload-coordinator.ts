@@ -21,7 +21,7 @@ const NATIVE_UNLOAD_PREPARE_DEADLINE_MS =
 
 type ReloadOptions = {
   ignoreCache: boolean
-  navigate?: () => Promise<void>
+  navigate?: () => void
   requireSaved: boolean
   canReload?: () => boolean
   replacedByClose?: boolean
@@ -215,20 +215,14 @@ export async function reloadWithRendererCheckpoint(
   await scheduleRendererReload(contents, { ignoreCache, requireSaved: false }, beforeReload)
 }
 
-export async function navigateWithRendererCheckpoint(
+export function navigateWithRendererCheckpoint(
   contents: WebContents,
-  navigate: () => Promise<void>
-): Promise<void> {
-  if (
-    reloads.has(contents) ||
-    !(await scheduleRendererReload(contents, {
-      ignoreCache: false,
-      requireSaved: false,
-      navigate
-    }))
-  ) {
-    throw new Error('The window is already reloading or closing.')
+  navigate: () => void
+): Promise<boolean> {
+  if (reloads.has(contents)) {
+    return Promise.resolve(false)
   }
+  return scheduleRendererReload(contents, { ignoreCache: false, requireSaved: false, navigate })
 }
 
 /** Automatic recovery must never discard a live document without its durable checkpoint. */
@@ -263,8 +257,9 @@ async function scheduleRendererReload(
   }
   const coordinator = coordinators.get(contents)
   const reload = (async () => {
+    const automatic = options.requireSaved || options.navigate
     const outcome =
-      (await coordinator?.prepare(options.requireSaved ? 'recovery' : undefined)) ?? 'unreachable'
+      (await coordinator?.prepare(automatic ? 'recovery' : undefined)) ?? 'unreachable'
     if (options.requireSaved && outcome !== 'saved') {
       coordinator?.cancelPrepared()
       return false
@@ -284,7 +279,7 @@ async function scheduleRendererReload(
       ignoreCache: options.ignoreCache
     })
     if (options.navigate) {
-      await options.navigate()
+      options.navigate()
     } else if (options.ignoreCache) {
       contents.reloadIgnoringCache()
     } else {

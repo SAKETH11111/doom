@@ -106,13 +106,17 @@ function projectQuestions(
   const questionsByTurn = new Map<string, Map<string, number>>()
   const rows: { item: AgentJournalRenderItem; projection: Projection; turn: string }[] = []
   let turn = ''
+  let opening = false
   for (const item of items) {
     if (item.body.kind === 'message' && item.body.role === 'user') {
       turn = item.itemId
+      opening = true
     }
     const lifecycle = readAgentJournalTurn(item.body)
     if (lifecycle) {
-      turn = lifecycle.turnId
+      // Claude can publish the question before the first lifecycle row and its tool call after it.
+      turn = opening ? turn : lifecycle.turnId
+      opening = false
     }
     const projection = project(item)
     rows.push({ item, projection, turn })

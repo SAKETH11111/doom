@@ -2,8 +2,9 @@ import { app, type BrowserWindow, type Event } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { installRendererHangStackPolicy } from '../../hang-watchdog/renderer-hang-stack-policy'
 import { desktopRendererHtmlPath } from '../desktop-bundle-paths'
+import { installDraftHost } from './draft-host'
 import { setMainDocument } from './document'
-import { savedFrontend, type Frontend } from './source'
+import type { Frontend } from './source'
 
 const active = new WeakMap<BrowserWindow, Frontend | null>()
 
@@ -16,6 +17,9 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
   if (restoring) {
     contents.on('will-prevent-unload', allowRestore)
   }
+  if (app.isPackaged && !active.has(window)) {
+    installDraftHost(contents)
+  }
   setMainDocument(contents, url)
   installRendererHangStackPolicy(contents, url)
   active.set(window, frontend)
@@ -27,35 +31,60 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
   }
 }
 
-export async function loadFrontend(window: BrowserWindow, choice?: Frontend | null): Promise<void> {
-  let frontend = choice
-  if (frontend === undefined) {
-    frontend = active.has(window) ? active.get(window) : await savedFrontend()
-  }
-  if (window.isDestroyed()) {
-    return
-  }
-  if (!frontend) {
-    return navigate(window, null)
-  }
-
-  // A dev server can accept the probe, then hang during the actual navigation.
-  const timer = setTimeout(() => {
-    if (!window.isDestroyed() && active.get(window) === frontend) {
-      window.webContents.stop()
-    }
-  }, 15000)
+// Startup and crash recovery always land on the built-in page. A stored address is not authority.
+export async function loadFrontend(
+  window: BrowserWindow,
+  choice: Frontend | null = null
+): Promise<void> {
   try {
-    await navigate(window, frontend)
+    await navigate(window, choice)
   } catch (error) {
-    if (window.isDestroyed() || active.get(window) !== frontend) {
-      return
+    if (choice && !window.isDestroyed() && active.get(window) === choice) {
+      await navigate(window, null)
     }
-    await navigate(window, null)
-    if (choice) {
-      throw error
-    }
-  } finally {
-    clearTimeout(timer)
+    throw error
   }
+}
+
+// Same-process file navigation cannot commit while the old renderer is stuck in script.
+export function guardFrontendRestore(window: BrowserWindow, onForced: () => void): () => void {
+  const contents = window.webContents
+  if (!active.get(window)) {
+    return () => {}
+  }
+  let timer: ReturnType<typeof setTimeout>
+  const probe = (budget: number): void => {
+    let responsive = false
+    void contents.mainFrame.executeJavaScript('1').then(
+      () => {
+        responsive = true
+      },
+      () => {}
+    )
+    timer = setTimeout(() => {
+      if (responsive) {
+        // A slow checkpoint can still be writing drafts. Give it longer while script responds.
+        probe(Math.min(budget * 2, 6000))
+        return
+      }
+      cancel()
+      if (!contents.isDestroyed() && !contents.isCrashed()) {
+        active.set(window, null)
+        onForced()
+        // Orca's normal renderer recovery reloads the bundled page and preserves the agent hosts.
+        contents.forcefullyCrashRenderer()
+      }
+    }, budget)
+  }
+  const cancel = (): void => {
+    clearTimeout(timer)
+    contents.off('did-navigate', cancel)
+    contents.off('render-process-gone', cancel)
+    contents.off('destroyed', cancel)
+  }
+  contents.once('did-navigate', cancel)
+  contents.once('render-process-gone', cancel)
+  contents.once('destroyed', cancel)
+  probe(1500)
+  return cancel
 }

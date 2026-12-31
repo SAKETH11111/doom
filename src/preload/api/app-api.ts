@@ -19,6 +19,7 @@ import type { DesktopCoreOwnerStatus } from '../../shared/backend/desktop-core-o
 import type { BunAotRuntimeStatus } from '../../shared/runtime/bun-aot-runtime-contract'
 
 export type AppApi = {
+  customFrontendDrafts?: (request: string) => Promise<unknown>
   getSystemLanguageDetection?: (
     browserPreferences?: readonly string[]
   ) => Promise<UiLanguageDetection | null>

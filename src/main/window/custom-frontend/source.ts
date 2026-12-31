@@ -27,7 +27,11 @@ export async function resolveFrontend(input: string): Promise<Frontend> {
     !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
     url.href !== `${url.origin}/`
   ) {
-    throw new Error('Copy the root URL of a local dev server, such as http://localhost:5173.')
+    throw new Error('Copy the root URL of a local dev server, such as http://127.0.0.1:5173.')
+  }
+  // The two loopback interfaces can serve different programs on the same port.
+  if (url.hostname === 'localhost') {
+    url.hostname = '127.0.0.1'
   }
   return { source: url.href, url: url.href }
 }
@@ -45,7 +49,7 @@ export async function checkFrontend(frontend: Frontend): Promise<void> {
     cache: 'no-store',
     credentials: 'omit',
     bypassCustomProtocolHandlers: true,
-    signal: AbortSignal.timeout(3000)
+    signal: AbortSignal.timeout(30000)
   })
   void response.body?.cancel().catch(() => {})
   if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
@@ -53,20 +57,12 @@ export async function checkFrontend(frontend: Frontend): Promise<void> {
   }
 }
 
-export async function savedFrontend(): Promise<Frontend | null> {
+export async function lastFrontend(): Promise<string | undefined> {
   try {
     const source: unknown = JSON.parse(await readFile(preferencePath(), 'utf8'))
-    if (typeof source !== 'string') {
-      return null
-    }
-    const frontend = await resolveFrontend(source)
-    if (source !== frontend.source) {
-      return null
-    }
-    await checkFrontend(frontend)
-    return frontend
+    return typeof source === 'string' ? source : undefined
   } catch {
-    return null
+    return undefined
   }
 }
 

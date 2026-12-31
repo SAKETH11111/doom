@@ -69,7 +69,7 @@ import { appWindowList } from '../window/window-list/app-window-list-coordinator
 import { configureMacMenuDeadKeyGuard } from '../menu/macos-menu-dead-key'
 import { createBackendJiraImageReader } from '../jira/attachments/backend-image-reader'
 import { handleElectronProxyLogin } from '../network/electron-proxy-credentials'
-import { mainDocumentTrust } from '../window/custom-frontend/document'
+import { allowMainDocumentRequest } from '../window/custom-frontend/document'
 import { installElectronProxyRequestGuard } from '../network/electron-proxy-request-guard'
 import { applyElectronProxySettings } from '../network/proxy-settings'
 import { startBackendDesktop } from './desktop-start-shared'
@@ -119,7 +119,7 @@ export async function initializeBackendOwnedMainProcessReady(
     serveWithoutDesktopWindow: false,
     warn: console.warn
   })
-  installElectronProxyRequestGuard(session.defaultSession, mainDocumentTrust)
+  installElectronProxyRequestGuard(session.defaultSession, allowMainDocumentRequest)
   app.on('login', (event, webContents, details, authInfo, callback) => {
     handleElectronProxyLogin(
       event,

@@ -3,15 +3,16 @@ import { errorMessage } from '#shared/errors/error-message'
 import { mainWindow } from '../app-window-registry'
 import { readClipboardPasteContent } from '../clipboard/clipboard-paste-content'
 import { navigateWithRendererCheckpoint } from '../renderer-relays/native-unload-coordinator'
-import { loadFrontend } from './load'
-import { checkFrontend, resolveFrontend, saveFrontend, type Frontend } from './source'
+import { guardFrontendRestore, loadFrontend } from './load'
+import { checkFrontend, lastFrontend, resolveFrontend, saveFrontend, type Frontend } from './source'
 
 async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
+  const saved = await lastFrontend()
   const { response } = await dialog.showMessageBox(window, {
     message: 'Use a custom frontend',
     detail:
       'Copy a local dev server URL to the clipboard or choose a build folder containing index.html.',
-    buttons: ['Paste URL', 'Choose Folder…', 'Cancel'],
+    buttons: ['Paste URL', 'Choose Folder…', 'Cancel', ...(saved ? ['Use Last Source'] : [])],
     cancelId: 2
   })
   if (response === 2) {
@@ -20,12 +21,14 @@ async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
   const input =
     response === 0
       ? (await readClipboardPasteContent({}, true)).text.trim()
-      : (await dialog.showOpenDialog(window, { properties: ['openDirectory'] })).filePaths[0]
+      : response === 3
+        ? saved
+        : (await dialog.showOpenDialog(window, { properties: ['openDirectory'] })).filePaths[0]
   if (input === undefined) {
     return
   }
   if (response === 0 && !/^https?:\/\//i.test(input)) {
-    throw new Error('Copy the root URL of a local dev server, such as http://localhost:5173.')
+    throw new Error('Copy the root URL of a local dev server, such as http://127.0.0.1:5173.')
   }
   const frontend = await resolveFrontend(input)
   const approval = await dialog.showMessageBox(window, {
@@ -34,7 +37,7 @@ async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
     detail: [
       frontend.source,
       'It can read conversations and files, access connected hosts and run commands. This includes future changes and any server that later uses the same address.',
-      'Save drafts first. The main window will reload and this choice will persist across restarts.'
+      'The main window will reload. After restarting, choose “Use Last Source” to review this choice again.'
     ].join('\n\n'),
     buttons: ['Trust and Use', 'Cancel'],
     defaultId: 1,
@@ -48,25 +51,53 @@ async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
   return frontend
 }
 
-let switching = false
+const switches = new WeakMap<BrowserWindow, { restore: boolean }>()
 
 async function switchFrontend(restore: boolean): Promise<void> {
   const window = mainWindow()
-  if (!window || switching) {
+  if (!window || (switches.has(window) && (!restore || switches.get(window)?.restore))) {
     return
   }
-  switching = true
+  const attempt = { restore }
+  switches.set(window, attempt)
+  const current = (): boolean => !window.isDestroyed() && switches.get(window) === attempt
+  const cancelGuard = restore
+    ? guardFrontendRestore(window, () => {
+        if (current()) {
+          switches.delete(window)
+        }
+      })
+    : undefined
   try {
     const frontend = restore ? null : await choose(window)
-    if (frontend === undefined || window.isDestroyed()) {
+    if (frontend === undefined || !current()) {
       return
     }
-    await navigateWithRendererCheckpoint(window.webContents, async () => {
-      await loadFrontend(window, frontend)
-      await saveFrontend(frontend)
+    let saveFailed = false
+    if (restore) {
+      await saveFrontend(null).catch(() => {
+        saveFailed = true
+      })
+    }
+    // The checkpoint guards the start of navigation. Never hold the lock on a page's load event.
+    let load: Promise<void> | undefined
+    const navigated = await navigateWithRendererCheckpoint(window.webContents, () => {
+      if (current()) {
+        load = loadFrontend(window, frontend)
+      }
     })
+    if (!navigated) {
+      throw new Error('The window is already reloading or closing.')
+    }
+    await load
+    if (current() && frontend) {
+      await saveFrontend(frontend)
+    }
+    if (saveFailed) {
+      throw new Error('The bundled frontend is active, but the last source could not be forgotten.')
+    }
   } catch (error) {
-    if (!window.isDestroyed()) {
+    if (current() && !window.webContents.isCrashed()) {
       await dialog.showMessageBox(window, {
         type: 'warning',
         message: 'Could not switch or save the frontend',
@@ -74,7 +105,10 @@ async function switchFrontend(restore: boolean): Promise<void> {
       })
     }
   } finally {
-    switching = false
+    cancelGuard?.()
+    if (current()) {
+      switches.delete(window)
+    }
   }
 }
 

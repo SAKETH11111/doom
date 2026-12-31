@@ -1,20 +1,20 @@
 # Use a custom desktop frontend
 
-You can try a different interface in the main desktop window while agents keep running. Save drafts first. The switch reloads the window and can discard unsaved UI state.
+You can try a different interface in the main desktop window while agents keep running. Matching Doom renderers share the saved chat drafts in the installed desktop app. Save other work first. Reloading can discard unsaved UI state.
 
 **Only trust a frontend you control.** It gets the same `window.api` bridge as the built-in interface. It can read conversations and files, run commands and access remote hosts. Trust includes future edits, scripts the page loads and any process that serves the approved origin. Use a dedicated port and restore the bundled frontend before reusing it.
 
-1. Start a compatible renderer and copy its root URL, such as `http://127.0.0.1:5173/`. HTTP and HTTPS on `localhost`, `127.0.0.1` and `[::1]` are supported. For remote development, forward the port to loopback. Alternatively, build the renderer and locate the folder containing `index.html` (normally `out/renderer`). Use relative asset paths in a file build.
+1. Start a compatible renderer and copy its root URL, such as `http://127.0.0.1:5173/`. Use HTTP or HTTPS on `127.0.0.1` or `[::1]`. Doom converts `localhost` to `127.0.0.1` before asking for trust. For IPv6, enter `[::1]` explicitly. For remote development, forward the port to loopback. Alternatively, build the renderer and locate the folder containing `index.html` (normally `out/renderer`). Use relative asset paths in a file build.
 2. Choose **View → Use Custom Frontend…**. Press Alt to reveal the menu on Windows or Linux. Choose **Paste URL** or **Choose Folder…**.
-3. Check the exact address or resolved folder. Choose **Trust and Use** to switch and save your choice on this device. Cancel leaves the running window unchanged.
+3. Check the exact address or resolved folder. Choose **Trust and Use** to switch and remember the source on this device. Cancel leaves the running window unchanged.
 
-Use a renderer built against the same desktop version. The app supplies the preload and desktop services. Other windows, mobile clients and remote hosts keep their own interfaces.
+Use a renderer built against the same desktop version. An older server renderer can have a separate draft database or show older behavior. An older folder build shares the file origin, but may expect a different API. The app supplies the preload and desktop services. Other windows, mobile clients and remote hosts keep their own interfaces.
 
 ## Recovery
 
-**View → Restore Bundled Frontend** clears the saved choice and reloads the main window, even if the page is blank. The menu belongs to the desktop app.
+**View → Restore Bundled Frontend** clears the saved choice and reloads the main window, even if the page is blank or frozen. If the page stops responding to script, the desktop app replaces the renderer. The last unsaved edits on a frozen page may be lost.
 
-At startup the app silently falls back to the bundled interface if the server is offline, the build is missing or the folder now resolves elsewhere. The saved choice remains available on the next launch. To retry sooner, choose the source again. To forget it, use Restore.
+Startup and crash recovery always open the bundled interface. To try the previous source again, choose **View → Use Custom Frontend… → Use Last Source** and review it before granting access. The app never silently trusts a new program that takes over a saved port after you quit.
 
 ## Attribution
 
