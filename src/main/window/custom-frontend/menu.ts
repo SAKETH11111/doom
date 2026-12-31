@@ -3,7 +3,7 @@ import { errorMessage } from '#shared/errors/error-message'
 import { mainWindow } from '../app-window-registry'
 import { readClipboardPasteContent } from '../clipboard/clipboard-paste-content'
 import { navigateWithRendererCheckpoint } from '../renderer-relays/native-unload-coordinator'
-import { guardFrontendRestore, isCustomFrontend, loadFrontend } from './load'
+import { forgetFrontend, guardFrontendRestore, isCustomFrontend, loadFrontend } from './load'
 import { checkFrontend, lastFrontend, resolveFrontend, saveFrontend, type Frontend } from './source'
 
 async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
@@ -77,6 +77,7 @@ async function switchFrontend(restore: boolean): Promise<void> {
     }
     let saveFailed = false
     if (restore) {
+      forgetFrontend(window)
       await saveFrontend(null).catch(() => {
         saveFailed = true
       })

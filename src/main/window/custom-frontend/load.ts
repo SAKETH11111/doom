@@ -10,6 +10,8 @@ import { installFrontendRecoveryMenu } from './recovery-menu'
 import { installDraftHost } from './draft-host'
 import { setMainDocument } from './document'
 import type { Frontend } from './source'
+import { mainWindow } from '../app-window-registry'
+import { prepare, remember, type Trial } from './versions'
 
 const active = new WeakMap<BrowserWindow, Frontend | null>()
 
@@ -75,19 +77,145 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
   }
 }
 
-// Startup and crash recovery always land on the built-in page. A stored address is not authority.
-export async function loadFrontend(
-  window: BrowserWindow,
-  choice: Frontend | null = null
-): Promise<void> {
-  try {
-    await navigate(window, choice)
-  } catch (error) {
-    if (choice && !window.isDestroyed() && active.get(window) === choice) {
-      await navigate(window, null)
-    }
-    throw error
+const watches = new WeakMap<BrowserWindow, () => void>()
+const attempts = new WeakMap<BrowserWindow, symbol>()
+
+async function normal(window: BrowserWindow, explain: boolean): Promise<void> {
+  if (window.isDestroyed()) {return}
+  await navigate(window, null)
+  if (explain && !window.isDestroyed() && !isCustomFrontend(window)) {
+    await window.webContents
+      .executeJavaScriptInIsolatedWorld(1001, [
+        {
+          code: `(() => {
+      const line = document.createElement('div')
+      line.setAttribute('role', 'status')
+      line.textContent = 'Custom interface unavailable. Doom restored the built-in interface.'
+      line.style.cssText = 'position:fixed;z-index:2147483647;bottom:36px;left:50%;transform:translateX(-50%);background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);padding:8px 12px;border-radius:8px;pointer-events:none'
+      document.body.append(line)
+      setTimeout(() => line.remove(), 7000)
+    })()`
+        }
+      ])
+      .catch(() => {})
   }
+}
+
+// Only a healthy, cleanly closed window arms the next launch. A dead process leaves its fallback.
+function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
+  const contents = window.webContents
+  const { version, frontend, fallback } = trial
+  remember(fallback)
+  const complete = Promise.withResolvers<void>()
+  let timer: ReturnType<typeof setTimeout>
+  let pulse: ReturnType<typeof setTimeout>
+  let stopped = false
+  let healthy = false
+  const cancel = (): void => {
+    stopped = true
+    clearTimeout(timer)
+    clearTimeout(pulse)
+    watches.delete(window)
+    contents.off('render-process-gone', gone)
+    window.off('closed', closed)
+    app.off('will-quit', closed)
+  }
+  const closed = (): void => {
+    cancel()
+    if (healthy && version.id) {
+      try {
+        remember({ current: version, previous: fallback.current })
+      } catch {
+        console.warn('[frontend] Could not save a healthy interface')
+      }
+    }
+    complete.resolve()
+  }
+  const recover = (stuck: boolean): void => {
+    if (stopped) {return}
+    cancel()
+    if (window.isDestroyed()) {
+      complete.resolve()
+      return
+    }
+    const restore = (): void => {
+      void normal(window, true).then(complete.resolve, complete.reject)
+    }
+    if (stuck && !contents.isCrashed()) {
+      contents.once('render-process-gone', restore)
+      contents.forcefullyCrashRenderer()
+    } else {
+      restore()
+    }
+  }
+  const gone = (): void => recover(false)
+  const probe = (): void => {
+    if (stopped) {return}
+    void contents
+      .executeJavaScriptInIsolatedWorld(1001, [
+        {
+          code: `
+      document.readyState === 'complete' && !!document.body &&
+      (!!document.body.innerText.trim() || !!document.querySelector('canvas,svg,img,video,input')) &&
+      !document.querySelector('vite-error-overlay, nextjs-portal [data-nextjs-dialog]')
+    `
+        }
+      ])
+      .then(
+        (ready) => {
+          if (stopped) {return}
+          if (ready) {
+            if (!healthy) {
+              healthy = true
+              complete.resolve()
+            }
+            clearTimeout(timer)
+            timer = setTimeout(() => recover(true), 3300)
+          }
+          pulse = setTimeout(probe, ready ? 900 : 200)
+        },
+        () => {
+          if (!stopped) {pulse = setTimeout(probe, 250)}
+        }
+      )
+  }
+  watches.set(window, () => {
+    cancel()
+    complete.resolve()
+  })
+  window.once('closed', closed)
+  app.once('will-quit', closed)
+  contents.prependOnceListener('render-process-gone', gone)
+  timer = setTimeout(() => recover(true), 4200)
+  void navigate(window, frontend).then(probe, () => recover(false))
+  return complete.promise
+}
+
+export async function loadFrontend(window: BrowserWindow, choice?: Frontend | null): Promise<void> {
+  const startup = !active.has(window) && window === mainWindow()
+  const attempt = Symbol()
+  attempts.set(window, attempt)
+  if (choice === null || (!choice && !startup)) {
+    watches.get(window)?.()
+    return normal(window, false)
+  }
+  try {
+    const trial = await prepare(choice)
+    if (window.isDestroyed() || attempts.get(window) !== attempt) {return}
+    if (!trial) {return normal(window, false)}
+    watches.get(window)?.()
+    await supervise(window, trial)
+  } catch (error) {
+    if (window.isDestroyed() || attempts.get(window) !== attempt) {return}
+    console.warn('[frontend] Could not activate custom interface', error)
+    remember({})
+    await normal(window, true)
+  }
+}
+
+export function forgetFrontend(window: BrowserWindow): void {
+  watches.get(window)?.()
+  remember({})
 }
 
 // Same-process file navigation cannot commit while the old renderer is stuck in script.
