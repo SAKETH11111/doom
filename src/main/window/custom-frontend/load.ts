@@ -80,7 +80,16 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
 const watches = new WeakMap<BrowserWindow, () => void>()
 const attempts = new WeakMap<BrowserWindow, symbol>()
 
-async function normal(window: BrowserWindow, explain: boolean): Promise<void> {
+// Electron also requests recovery after a renderer death. Both callers must await one navigation.
+const restoring = new WeakMap<BrowserWindow, Promise<void>>()
+function normal(window: BrowserWindow, explain: boolean): Promise<void> {
+  const pending = restoring.get(window)
+  if (pending) return pending
+  const promise = restoreNormal(window, explain).finally(() => restoring.delete(window))
+  restoring.set(window, promise)
+  return promise
+}
+async function restoreNormal(window: BrowserWindow, explain: boolean): Promise<void> {
   if (window.isDestroyed()) {
     return
   }

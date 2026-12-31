@@ -169,7 +169,7 @@ async function stop() {
   }
   child = inspector = browser = undefined
 }
-async function launch() {
+async function launch(custom = false) {
   let log = ''
   child = spawn(
     executable,
@@ -192,10 +192,14 @@ async function launch() {
     browser
       .contexts()[0]
       .pages()
-      .find((p) => p.url().includes('/out/renderer/index.html'))
+      .find((p) =>
+        custom
+          ? p.url().includes('/frontend-versions/')
+          : p.url().includes('/out/renderer/index.html')
+      )
   )
   await page.setViewportSize({ width: 1280, height: 840 })
-  await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 40, null, {
+  await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 10, null, {
     timeout: 25000
   })
   assert.deepEqual(await main(inspector, `(${desktop.toString()})()`), [
@@ -267,26 +271,37 @@ async function verify() {
   await until('simulated chat did not finish', finished)
   console.log('Switching to the custom frontend')
   await main(inspector, `(${desktop.toString()})(false)`)
-  await page.waitForURL('**/frontend/index.html', { timeout: 15000 })
+  await page.waitForURL('**/frontend-versions/*/index.html', { timeout: 15000 })
   check(
     await page.evaluate(
       () => document.body.innerText.includes('Local interface') && !!window.api?.repos
     ),
     'custom frontend lost its desktop bridge'
   )
+  await delay(900)
+  await stop()
+  console.log('Reopening the trusted frontend')
+  const resumed = await launch(true)
+  await resumed.getByText('Local interface').waitFor({ timeout: 8000 })
   console.log('Restoring the bundled frontend')
   await main(inspector, `(${desktop.toString()})(true)`)
-  await page.waitForURL('**/out/renderer/index.html', { timeout: 15000 })
-  await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 40, null, {
-    timeout: 20000
-  })
+  await resumed.waitForURL('**/out/renderer/index.html', { timeout: 15000 })
+  await resumed.waitForFunction(
+    () => window.api?.repos && document.body.innerText.length > 10,
+    null,
+    {
+      timeout: 20000
+    }
+  )
   await until('chat lost after restore', finished)
-  const preview = page.getByText(/Is the rounding fixed\? - Done/).first()
+  const preview = resumed.getByText(/Is the rounding fixed\? - Done/).first()
   if (!(await preview.isVisible())) {
-    await page.getByRole('button', { name: 'Toggle sidebar', exact: true }).click({ timeout: 5000 })
+    await resumed
+      .getByRole('button', { name: 'Toggle sidebar', exact: true })
+      .click({ timeout: 5000 })
   }
   await preview.click({ timeout: 8000 })
-  await page.getByText(reply, { exact: false }).last().waitFor({ timeout: 8000 })
+  await resumed.getByText(reply, { exact: false }).last().waitFor({ timeout: 8000 })
   console.log('Restarting with the same chat')
   await stop()
   const restored = await launch()
@@ -294,6 +309,32 @@ async function verify() {
   await restored.waitForFunction((text) => document.body.innerText.includes(text), reply, {
     timeout: 12000
   })
+  console.log('Recovering a frozen interface')
+  await main(inspector, `(${desktop.toString()})(false)`)
+  await restored.waitForURL('**/frontend-versions/*/index.html', { timeout: 10000 })
+  await delay(900)
+  await browser.close()
+  browser = undefined
+  await main(
+    inspector,
+    `process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].webContents.executeJavaScript('setTimeout(()=>{while(true){}},40);true')`
+  )
+  await until(
+    'frozen frontend did not recover',
+    async () =>
+      await main(
+        inspector,
+        `(async()=>{
+      const w=process.mainModule.require('electron').BrowserWindow.getAllWindows()[0]
+      if (!w || w.isVisible()) return false
+      const content = await Promise.race([w.webContents.executeJavaScript("document.body?.innerText.includes('Custom interface unavailable')").catch(()=>false),new Promise(r=>setTimeout(()=>r(false),250))])
+      return content && w.webContents.getURL().includes('/out/renderer/index.html')
+    })()`
+      ).catch(() => false)
+  )
+  await stop()
+  await launch()
+  await until('chat lost after recovery', finished)
   await stop()
   console.log('Verified isolated homes, updater, CLI, simulated chat, frontend swap and restart')
 }

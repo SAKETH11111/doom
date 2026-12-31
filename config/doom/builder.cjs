@@ -31,6 +31,7 @@ module.exports = {
   afterPack({ appOutDir, arch }) {
     const contents = join(appOutDir, 'Doom.app/Contents')
     const resources = join(contents, 'Resources')
+    require('./delivery/receipt.cjs')(resources)
     prunePackagedRuntimeNodeModules(resources, 'darwin', arch)
     const {
       buildMacNativeAddon
