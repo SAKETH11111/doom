@@ -1,0 +1,8 @@
+#!/bin/zsh -f
+set -eu
+contents=${0:A:h:h:h}
+exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 \
+  DOOM_OFFLINE="${DOOM_OFFLINE:-0}" \
+  ORCA_BACKGROUND_LAUNCH="${ORCA_BACKGROUND_LAUNCH:-}" ELECTRON_RUN_AS_NODE=1 \
+  ORCA_APP_EXECUTABLE="$contents/MacOS/Doom" "$contents/MacOS/Doom" \
+  "$contents/Resources/app.asar.unpacked/out/cli/index.js" "$@"
