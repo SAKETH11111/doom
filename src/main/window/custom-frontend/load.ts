@@ -81,7 +81,9 @@ const watches = new WeakMap<BrowserWindow, () => void>()
 const attempts = new WeakMap<BrowserWindow, symbol>()
 
 async function normal(window: BrowserWindow, explain: boolean): Promise<void> {
-  if (window.isDestroyed()) {return}
+  if (window.isDestroyed()) {
+    return
+  }
   await navigate(window, null)
   if (explain && !window.isDestroyed() && !isCustomFrontend(window)) {
     await window.webContents
@@ -124,7 +126,7 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
     cancel()
     if (healthy && version.id) {
       try {
-        remember({ current: version, previous: fallback.current })
+        remember({ current: version, previous: fallback.current, rejected: trial.rejected })
       } catch {
         console.warn('[frontend] Could not save a healthy interface')
       }
@@ -132,14 +134,18 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
     complete.resolve()
   }
   const recover = (stuck: boolean): void => {
-    if (stopped) {return}
+    if (stopped) {
+      return
+    }
     cancel()
     if (window.isDestroyed()) {
       complete.resolve()
       return
     }
     const restore = (): void => {
-      void normal(window, true).then(complete.resolve, complete.reject)
+      setImmediate(() => {
+        void normal(window, true).then(complete.resolve, complete.reject)
+      })
     }
     if (stuck && !contents.isCrashed()) {
       contents.once('render-process-gone', restore)
@@ -150,7 +156,9 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   }
   const gone = (): void => recover(false)
   const probe = (): void => {
-    if (stopped) {return}
+    if (stopped) {
+      return
+    }
     void contents
       .executeJavaScriptInIsolatedWorld(1001, [
         {
@@ -163,19 +171,23 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
       ])
       .then(
         (ready) => {
-          if (stopped) {return}
+          if (stopped) {
+            return
+          }
           if (ready) {
             if (!healthy) {
               healthy = true
               complete.resolve()
             }
             clearTimeout(timer)
-            timer = setTimeout(() => recover(true), 3300)
+            timer = setTimeout(() => recover(true), 2800)
           }
           pulse = setTimeout(probe, ready ? 900 : 200)
         },
         () => {
-          if (!stopped) {pulse = setTimeout(probe, 250)}
+          if (!stopped) {
+            pulse = setTimeout(probe, 250)
+          }
         }
       )
   }
@@ -186,7 +198,7 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   window.once('closed', closed)
   app.once('will-quit', closed)
   contents.prependOnceListener('render-process-gone', gone)
-  timer = setTimeout(() => recover(true), 4200)
+  timer = setTimeout(() => recover(true), 3600)
   void navigate(window, frontend).then(probe, () => recover(false))
   return complete.promise
 }
@@ -201,15 +213,24 @@ export async function loadFrontend(window: BrowserWindow, choice?: Frontend | nu
   }
   try {
     const trial = await prepare(choice)
-    if (window.isDestroyed() || attempts.get(window) !== attempt) {return}
-    if (!trial) {return normal(window, false)}
+    if (window.isDestroyed() || attempts.get(window) !== attempt) {
+      return
+    }
+    if (!trial) {
+      return normal(window, false)
+    }
     watches.get(window)?.()
     await supervise(window, trial)
   } catch (error) {
-    if (window.isDestroyed() || attempts.get(window) !== attempt) {return}
+    if (window.isDestroyed() || attempts.get(window) !== attempt) {
+      return
+    }
     console.warn('[frontend] Could not activate custom interface', error)
-    remember({})
-    await normal(window, true)
+    try {
+      remember({})
+    } finally {
+      await normal(window, true)
+    }
   }
 }
 
@@ -243,7 +264,11 @@ export function guardFrontendRestore(window: BrowserWindow, onForced: () => void
       if (!contents.isDestroyed() && !contents.isCrashed()) {
         active.set(window, null)
         onForced()
-        // Orca's normal renderer recovery reloads the bundled page and preserves the agent hosts.
+        contents.once('render-process-gone', () => {
+          setImmediate(() => {
+            void normal(window, false).catch(console.warn)
+          })
+        })
         contents.forcefullyCrashRenderer()
       }
     }, budget)

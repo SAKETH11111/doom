@@ -9,8 +9,8 @@ import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import { resolveFrontend, type Frontend } from './source'
 
 export type Version = { source: string; id: string }
-export type Selection = { current?: Version; previous?: Version; rejected?: string }
-export type Trial = { frontend: Frontend; version: Version; fallback: Selection }
+type Selection = { current?: Version; previous?: Version; rejected?: string }
+export type Trial = { frontend: Frontend; version: Version; fallback: Selection; rejected?: string }
 
 const store = (): string => join(app.getPath('userData'), 'frontend-versions')
 const preference = (): string => join(app.getPath('userData'), 'frontend-resume.json')
@@ -18,7 +18,7 @@ export function remember(selection: Selection): void {
   writeFileAtomically(preference(), JSON.stringify(selection), { mode: 0o600 })
 }
 
-export async function saved(): Promise<Selection> {
+async function saved(): Promise<Selection> {
   try {
     return JSON.parse(await readFile(preference(), 'utf8'))
   } catch {
@@ -28,16 +28,20 @@ export async function saved(): Promise<Selection> {
 
 // Never give the desktop bridge to a replacement listener on a remembered development port.
 async function listener(url: string): Promise<string> {
-  if (process.platform !== 'darwin') {return ''}
+  if (process.platform !== 'darwin') {
+    return ''
+  }
   const parsed = new URL(url)
   const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80')
   const result = await runProcess({
     program: '/usr/sbin/lsof',
-    args: ['-nP', '-a', `-iTCP:${  port}`, '-sTCP:LISTEN', '-FpDf'],
+    args: ['-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-FpDf'],
     timeoutMs: 1500
   })
   const processIds = result.stdout.match(/^p\d+$/gm)
-  if (result.code !== 0 || processIds?.length !== 1) {return ''}
+  if (result.code !== 0 || processIds?.length !== 1) {
+    return ''
+  }
   return createHash('sha256').update(result.stdout).digest('hex')
 }
 
@@ -51,14 +55,17 @@ async function copyTree(source: string, target: string): Promise<string> {
       if (entry.isDirectory()) {
         await visit(path)
       } else {
-        if (!entry.isFile()) {throw new Error('Use a frontend build without links or special files.')}
+        if (!entry.isFile()) {
+          throw new Error('Use a frontend build without links or special files.')
+        }
         const file = join(target, path)
         await copyFile(join(source, path), file, constants.COPYFILE_FICLONE)
         const handle = await open(file, 'r')
         try {
           digest.update(JSON.stringify([path, (await handle.stat()).size]))
-          for await (const chunk of handle.createReadStream({ autoClose: false }))
-            {digest.update(chunk)}
+          for await (const chunk of handle.createReadStream({ autoClose: false })) {
+            digest.update(chunk)
+          }
         } finally {
           await handle.close()
         }
@@ -82,7 +89,9 @@ async function snapshot(source: string): Promise<string> {
   try {
     const id = await copyTree(source, temp)
     await rename(temp, join(store(), id)).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') {throw error}
+      if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') {
+        throw error
+      }
     })
     return id
   } finally {
@@ -91,7 +100,9 @@ async function snapshot(source: string): Promise<string> {
 }
 
 function local(version: Version): Frontend {
-  if (!/^[a-f0-9]{64}$/.test(version.id)) {throw new Error('Invalid saved frontend version')}
+  if (!/^[a-f0-9]{64}$/.test(version.id)) {
+    throw new Error('Invalid saved frontend version')
+  }
   return {
     source: version.source,
     url: pathToFileURL(join(store(), version.id, 'index.html')).href
@@ -100,28 +111,46 @@ function local(version: Version): Frontend {
 
 export async function prepare(frontend?: Frontend): Promise<Trial | undefined> {
   const { current, previous, rejected } = await saved()
-  if (!frontend && !current) {return}
+  if (!frontend && !current) {
+    return
+  }
   const source = frontend?.source ?? current?.source
-  if (!source) {return}
+  if (!source) {
+    return
+  }
   if (!isAbsolute(source)) {
     const resolved = await resolveFrontend(source)
     const id = await listener(resolved.url).catch(() => '')
-    if (!frontend && (!id || current?.id !== id)) {throw new Error('The frontend server changed')}
+    if (!frontend && (!id || current?.id !== id)) {
+      throw new Error('The frontend server changed')
+    }
     return { frontend: resolved, version: { source, id }, fallback: {} }
   }
   let id: string
   try {
-    if ((await resolveFrontend(source)).source !== source) {throw new Error('Frontend moved')}
+    if ((await resolveFrontend(source)).source !== source) {
+      throw new Error('Frontend moved')
+    }
     id = await snapshot(source)
   } catch (error) {
-    if (frontend || !current) {throw error}
+    if (frontend || !current) {
+      throw error
+    }
     id = current.id
   }
-  if (!frontend && rejected === id && current) {id = current.id}
+  const skip = !frontend && rejected === id && current
+  if (skip) {
+    id = skip.id
+  }
   const version = { source, id }
-  const backup = current?.source === source && current.id !== id ? current : previous
+  const backup = current?.source === source ? (current.id !== id ? current : previous) : undefined
   await prune({ current: version, previous: backup })
-  return { frontend: local(version), version, fallback: { current: backup, rejected: id } }
+  return {
+    frontend: local(version),
+    version,
+    fallback: { current: backup, rejected: id },
+    rejected: skip ? rejected : undefined
+  }
 }
 
 async function prune(keep: Selection): Promise<void> {
