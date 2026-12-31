@@ -4,6 +4,24 @@ import type { DraftRequest, UpdateSnapshot } from './custom-frontend-draft-stora
 const storage = createIndexedDbNativeChatComposerDraftStorage(indexedDB)
 const channel = new BroadcastChannel('orca-native-chat-composer-drafts')
 
+// Coalesce edits that arrive while main forwards the previous notification.
+const changed = new Set<string>()
+let received = Promise.withResolvers<void>()
+channel.onmessage = ({ data }) => {
+  if (typeof data?.scopeKey === 'string') {
+    changed.add(data.scopeKey)
+    received.resolve()
+  }
+}
+
+async function nextDraftChanges(): Promise<string[]> {
+  await received.promise
+  const keys = [...changed]
+  changed.clear()
+  received = Promise.withResolvers<void>()
+  return keys
+}
+
 async function handleDraftRequest(raw: string): Promise<unknown> {
   const request: DraftRequest = JSON.parse(raw)
   switch (request.kind) {
@@ -52,4 +70,4 @@ async function handleDraftRequest(raw: string): Promise<unknown> {
   }
 }
 
-Object.assign(window, { handleDraftRequest })
+Object.assign(window, { handleDraftRequest, nextDraftChanges })

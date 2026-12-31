@@ -51,14 +51,16 @@ async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
   return frontend
 }
 
-const switches = new WeakMap<BrowserWindow, { restore: boolean }>()
+type SwitchAttempt = { restore: boolean; checkpoint?: Promise<boolean> }
+const switches = new WeakMap<BrowserWindow, SwitchAttempt>()
 
 async function switchFrontend(restore: boolean): Promise<void> {
   const window = mainWindow()
-  if (!window || (switches.has(window) && (!restore || switches.get(window)?.restore))) {
+  const previous = window && switches.get(window)
+  if (!window || (previous && (!restore || previous.restore))) {
     return
   }
-  const attempt = { restore }
+  const attempt: SwitchAttempt = { restore }
   switches.set(window, attempt)
   const current = (): boolean => !window.isDestroyed() && switches.get(window) === attempt
   const cancelGuard = restore
@@ -81,16 +83,22 @@ async function switchFrontend(restore: boolean): Promise<void> {
     }
     // The checkpoint guards the start of navigation. Never hold the lock on a page's load event.
     let load: Promise<void> | undefined
-    const navigated = await navigateWithRendererCheckpoint(window.webContents, {
+    // Supersede a pending checkpoint only after it has released the old document's input hold.
+    await previous?.checkpoint?.catch(() => {})
+    if (!current()) {
+      return
+    }
+    attempt.checkpoint = navigateWithRendererCheckpoint(window.webContents, {
       // A broken frontend cannot veto the user's escape. Still request a save first.
       restore: restore && isCustomFrontend(window),
       start: () => {
-        if (current()) {
-          load = loadFrontend(window, frontend)
+        if (!current()) {
+          throw new Error('Frontend switch superseded')
         }
+        load = loadFrontend(window, frontend)
       }
     })
-    if (!navigated) {
+    if (!(await attempt.checkpoint)) {
       throw new Error('The window is already reloading or closing.')
     }
     await load

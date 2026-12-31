@@ -40,7 +40,7 @@ export function installFrontendRecoveryMenu(window: BrowserWindow, custom: () =>
         !window.isDestroyed() &&
         window.isVisible() &&
         custom() &&
-        getWindowCloseInFlight(contents)?.quitting === false
+        getWindowCloseInFlight(contents)?.quitting !== true
       ) {
         openView()
       }
