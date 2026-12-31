@@ -45,6 +45,12 @@ fi
 codesign --verify --strict ./doom-update
 install -m 700 ./doom-update "$temp/client"
 mv "$temp/client" "$client/doom-update"
+if [[ -f channel.json && -f Doom.zip ]]; then
+  mkdir -p "$client/bootstrap"
+  cp Doom.zip channel.json "$temp/"
+  mv "$temp/Doom.zip" "$client/bootstrap/Doom.zip"
+  mv "$temp/channel.json" "$client/bootstrap/channel.json"
+fi
 label=com.intent.doom.delivery
 job="$temp/$label.plist"
 plutil -create xml1 "$job"

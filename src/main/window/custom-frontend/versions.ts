@@ -1,11 +1,20 @@
 import { app } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile
+} from 'node:fs/promises'
 import { isAbsolute, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runProcess } from '@orca/process-host'
-import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import { resolveFrontend, type Frontend } from './source'
 
 export type Version = { source: string; id: string }
@@ -14,12 +23,25 @@ export type Trial = { frontend: Frontend; version: Version; fallback: Selection;
 
 const store = (): string => join(app.getPath('userData'), 'frontend-versions')
 const preference = (): string => join(app.getPath('userData'), 'frontend-resume.json')
-export function remember(selection: Selection): void {
-  writeFileAtomically(preference(), JSON.stringify(selection), { mode: 0o600 })
+let pending: Promise<void> = Promise.resolve()
+export function remember(selection: Selection): Promise<void> {
+  const save = pending.then(async () => {
+    const path = preference()
+    const temp = `${path}.${randomUUID()}`
+    try {
+      await writeFile(temp, JSON.stringify(selection), { mode: 0o600, flag: 'wx', flush: true })
+      await rename(temp, path)
+    } finally {
+      await rm(temp, { force: true }).catch(() => {})
+    }
+  })
+  pending = save.catch(() => {})
+  return save
 }
 
 async function saved(): Promise<Selection> {
   try {
+    await pending
     return JSON.parse(await readFile(preference(), 'utf8'))
   } catch {
     return {}

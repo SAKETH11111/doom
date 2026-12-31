@@ -5,6 +5,6 @@ const { join } = require('node:path')
 module.exports = function buildReceipt(resources) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
   const commit = git('rev-parse', 'HEAD')
-  const sequence = Number(git('rev-list', '--count', '--first-parent', commit))
+  const sequence = Number(git('show', '-s', '--format=%ct', commit))
   writeFileSync(join(resources, 'doom-build.json'), JSON.stringify({ commit, sequence }))
 }

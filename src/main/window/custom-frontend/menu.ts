@@ -77,7 +77,7 @@ async function switchFrontend(restore: boolean): Promise<void> {
     }
     let saveFailed = false
     if (restore) {
-      forgetFrontend(window)
+      await forgetFrontend(window)
       await saveFrontend(null).catch(() => {
         saveFailed = true
       })

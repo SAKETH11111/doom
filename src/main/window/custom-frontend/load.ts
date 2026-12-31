@@ -116,10 +116,13 @@ async function restoreNormal(window: BrowserWindow, explain: boolean): Promise<v
 }
 
 // Only a healthy, cleanly closed window arms the next launch. A dead process leaves its fallback.
-function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
+async function supervise(window: BrowserWindow, trial: Trial, attempt: symbol): Promise<void> {
   const contents = window.webContents
   const { version, frontend, fallback } = trial
-  remember(fallback)
+  await remember(fallback)
+  if (window.isDestroyed() || attempts.get(window) !== attempt) {
+    return
+  }
   const complete = Promise.withResolvers<void>()
   let timer: ReturnType<typeof setTimeout>
   let pulse: ReturnType<typeof setTimeout>
@@ -140,11 +143,19 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   const closed = (): void => {
     cancel()
     if (healthy && version.id && Date.now() - lastResponse < 2600) {
-      try {
-        remember({ current: version, previous: fallback.current, rejected: trial.rejected })
-      } catch {
-        console.warn('[frontend] Could not save a healthy interface')
+      const save = remember({
+        current: version,
+        previous: fallback.current,
+        rejected: trial.rejected
+      }).catch(() => console.warn('[frontend] Could not save a healthy interface'))
+      const drain = (event: Event): void => {
+        if (!event.defaultPrevented) {
+          event.preventDefault()
+          void save.then(() => app.quit())
+        }
       }
+      app.once('will-quit', drain)
+      void save.then(() => app.off('will-quit', drain))
     }
     complete.resolve()
   }
@@ -248,24 +259,24 @@ export async function loadFrontend(window: BrowserWindow, choice?: Frontend | nu
       return
     }
     if (!trial) {
-      return normal(window, false)
+      return await normal(window, false)
     }
     watches.get(window)?.()
-    await supervise(window, trial)
+    await supervise(window, trial, attempt)
   } catch (error) {
     if (window.isDestroyed() || attempts.get(window) !== attempt) {
       return
     }
     console.warn('[frontend] Could not activate custom interface', error)
-    forgetFrontend(window)
+    await forgetFrontend(window)
     await normal(window, true)
   }
 }
 
-export function forgetFrontend(window: BrowserWindow): void {
+export async function forgetFrontend(window: BrowserWindow): Promise<void> {
   watches.get(window)?.()
   try {
-    remember({})
+    await remember({})
   } catch (error) {
     console.warn('[frontend] Could not save Restore', error)
   }

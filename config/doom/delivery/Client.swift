@@ -6,7 +6,7 @@ private let fm = FileManager.default
 private let channel = "doom-mac-arm64-v1"
 private let feed = "https://github.com/SAKETH11111/doom/releases"
 private let trust = "STUDIO_PUBLIC_KEY"
-private let minimumBuild = 46074
+private let minimumBuild = 1798699720
 private struct Refusal: Error, CustomStringConvertible {
     var description: String
     init(_ reason: String) { description = reason }
@@ -111,11 +111,16 @@ private struct Installer {
     var pending: URL { state.appendingPathComponent("pending.json") }
     var accepted: URL { state.appendingPathComponent("accepted.json") }
     var rejected: URL { state.appendingPathComponent("rejected.json") }
+    var bootstrap: URL { state.appendingPathComponent("bootstrap") }
     var activity: URL { state.appendingPathComponent("activity") }
 
     func fetch(_ name: String, _ remote: String, _ max: Int) throws -> URL {
         let file = state.appendingPathComponent(name)
         try remove(file)
+        if fm.fileExists(atPath:bootstrap.appendingPathComponent("channel.json").path) {
+            try fm.copyItem(at:bootstrap.appendingPathComponent(name),to:file)
+            return file
+        }
         #if REHEARSAL
         try fm.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(name), to: file)
         #else
@@ -218,7 +223,10 @@ private struct Installer {
             let receipt = live.appendingPathComponent("Contents/Resources/doom-build.json")
             let current = fm.fileExists(atPath:receipt.path) ? try read(Build.self,receipt).sequence : minimumBuild
             let high = fm.fileExists(atPath:accepted.path) ? try read(Transaction.self,accepted).sequence : minimumBuild
-            try require(next.sequence > max(current,high), "Already current or stale release")
+            if next.sequence <= max(current,high) {
+                try remove(bootstrap)
+                throw Refusal("Already current or stale release")
+            }
             if fm.fileExists(atPath:rejected.path) {
                 try require(next.commit != (try read(String.self,rejected)), "Previously failed build")
             }
@@ -263,6 +271,7 @@ private struct Installer {
                     throw error
                 }
             }
+            try? remove(bootstrap)
             print("Updated Doom to \(next.commit.prefix(12))")
         }
     }
