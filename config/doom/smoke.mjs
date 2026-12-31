@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -188,15 +188,17 @@ async function launch(custom = false) {
     return inspector && log.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:[^\s]+)\s/)?.[1]
   })
   browser = await chromium.connectOverCDP(ws, { timeout: 10000 })
-  const page = await until('no bundled interface', () =>
-    browser
-      .contexts()[0]
-      .pages()
-      .find((p) =>
-        custom
-          ? p.url().includes('/frontend-versions/')
-          : p.url().includes('/out/renderer/index.html')
-      )
+  const page = await until(
+    custom ? 'trusted interface did not resume' : 'no bundled interface',
+    () =>
+      browser
+        .contexts()[0]
+        .pages()
+        .find((p) =>
+          custom
+            ? p.url().includes('/frontend-versions/')
+            : p.url().includes('/out/renderer/index.html')
+        )
   )
   await page.setViewportSize({ width: 1280, height: 840 })
   await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 10, null, {
@@ -239,7 +241,8 @@ async function verify() {
   mkdirSync(join(home, 'frontend'))
   writeFileSync(
     join(home, 'frontend/index.html'),
-    '<title>Doom smoke</title><p>Local interface</p>'
+    `<title>Doom smoke</title><p>Local interface</p>
+     <script>window.api.ui.onWindowCloseRequested(() => window.api.ui.confirmWindowClose())</script>`
   )
   console.log('Starting a hidden offline desktop')
   const page = await launch()
@@ -278,8 +281,10 @@ async function verify() {
     ),
     'custom frontend lost its desktop bridge'
   )
-  await delay(900)
+  await delay(1400)
   await stop()
+  const choice = JSON.parse(readFileSync(join(data, 'frontend-resume.json'), 'utf8'))
+  check(choice.current?.source === join(home, 'frontend'), 'healthy interface did not rearm')
   console.log('Reopening the trusted frontend')
   const resumed = await launch(true)
   await resumed.getByText('Local interface').waitFor({ timeout: 8000 })
