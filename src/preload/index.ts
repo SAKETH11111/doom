@@ -105,6 +105,14 @@ import { mobileApi } from './api/mobile/mobile-bridge'
 import { agentStatusApi } from './api/agent-status/agent-status-bridge'
 import { speechApi } from './api/speech/speech-bridge'
 
+// Opaque documents and Chromium error pages do not pass through the main-frame request gate.
+if (
+  process.isMainFrame === false ||
+  (window.location && !['file:', 'http:', 'https:'].includes(window.location.protocol))
+) {
+  throw new Error('Refusing desktop access for this document.')
+}
+
 installBrowserFindListener()
 
 const telemetryTrackApi: PreloadApi['telemetryTrack'] = (name, props) =>

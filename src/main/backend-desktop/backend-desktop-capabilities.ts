@@ -15,6 +15,7 @@ import { readUsageWorktreeCatalog } from '../usage/worktree-attribution/usage-wo
 import { isTelemetryEnabled } from '../telemetry/client'
 import { captureAgentTokenUsageDaily } from '../telemetry/agent-token-usage-capture'
 import type { UsageWorktreeSource } from '../usage/worktree-attribution/usage-worktree-metadata'
+import { mainDocumentTrust } from '../window/custom-frontend/document'
 import { windowOfSender } from '../window/app-window-registry'
 import { desktopRendererHtmlPath } from '../window/desktop-bundle-paths'
 import { isRendererDocumentNavigation } from '../window/security/renderer-document-navigation'
@@ -59,6 +60,10 @@ export function backendDocumentRole(contents: WebContents): BackendDocumentRole 
     return null
   }
   const url = contents.getURL()
+  const trusted = mainDocumentTrust(contents.id, url)
+  if (trusted !== undefined) {
+    return trusted ? 'main' : null
+  }
   const roots = process.env.ELECTRON_RENDERER_URL
     ? [process.env.ELECTRON_RENDERER_URL]
     : ['index.html', 'space.html', 'popout.html'].map(

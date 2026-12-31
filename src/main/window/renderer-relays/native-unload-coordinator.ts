@@ -21,6 +21,7 @@ const NATIVE_UNLOAD_PREPARE_DEADLINE_MS =
 
 type ReloadOptions = {
   ignoreCache: boolean
+  navigate?: () => Promise<void>
   requireSaved: boolean
   canReload?: () => boolean
   replacedByClose?: boolean
@@ -214,6 +215,22 @@ export async function reloadWithRendererCheckpoint(
   await scheduleRendererReload(contents, { ignoreCache, requireSaved: false }, beforeReload)
 }
 
+export async function navigateWithRendererCheckpoint(
+  contents: WebContents,
+  navigate: () => Promise<void>
+): Promise<void> {
+  if (
+    reloads.has(contents) ||
+    !(await scheduleRendererReload(contents, {
+      ignoreCache: false,
+      requireSaved: false,
+      navigate
+    }))
+  ) {
+    throw new Error('The window is already reloading or closing.')
+  }
+}
+
 /** Automatic recovery must never discard a live document without its durable checkpoint. */
 export async function recoverInputWithRendererCheckpoint(
   contents: WebContents,
@@ -266,7 +283,9 @@ async function scheduleRendererReload(
       webContentsId: contents.id,
       ignoreCache: options.ignoreCache
     })
-    if (options.ignoreCache) {
+    if (options.navigate) {
+      await options.navigate()
+    } else if (options.ignoreCache) {
       contents.reloadIgnoringCache()
     } else {
       contents.reload()

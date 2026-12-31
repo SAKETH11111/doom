@@ -15,6 +15,7 @@ import { appMenuShortcutHint } from './app-menu-shortcut-hint'
 import { labeledAppMenuRole } from './labeled-app-menu-role'
 import { sendAppMenuPasteRequest } from '../window/editing/app-menu-paste-request'
 import { createAppWindowMenu, type AppWindowMenuState } from './app-menu-window'
+import { customFrontendMenuItems } from '../window/custom-frontend/menu'
 
 const CHECK_FOR_UPDATES_ID = 'check-for-updates'
 
@@ -266,7 +267,9 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
       { type: 'separator' },
       labeledAppMenuRole('togglefullscreen', 'menu.toggleFullScreen', 'Toggle Full Screen'),
       { type: 'separator' },
-      appearanceSubmenu
+      appearanceSubmenu,
+      { type: 'separator' },
+      ...customFrontendMenuItems()
     ]
   }
 
