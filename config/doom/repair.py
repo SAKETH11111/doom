@@ -10,8 +10,59 @@ def replace(path, old, new):
     path.write_text(text.replace(old, new))
 
 
+def repair_backend_session(startup):
+    backend = startup / "main-process-ready-backend.ts"
+    session = startup / "backend-app-session.ts"
+    if not backend.is_file() or not session.is_file():
+        return []
+    ready = backend.read_text()
+    if "<<<<<<<" not in ready:
+        return []
+
+    conflict = re.compile(r"(?ms)^<<<<<<< HEAD\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]+\n")
+    blocks = conflict.findall(ready)
+    if len(blocks) != 2 or ready.count("<<<<<<<") != 2:
+        raise ValueError("unexpected backend startup conflict")
+    (imports, replacement), (login, delegate) = blocks
+    name = "installBackendSessionLoginGuard"
+    ready = conflict.sub(r"\2", ready)
+    bindings = re.search(r"(?m)^import \{([^}]+)\} from '\./backend-app-session'$", ready)
+    if (
+        replacement
+        or delegate != f"  {name}()\n"
+        or ready.count(name) != 2
+        or not bindings
+        or name not in (item.strip() for item in bindings[1].split(","))
+    ):
+        raise ValueError("unexpected backend session delegation")
+
+    guard = "import { installElectronProxyRequestGuard } from '../network/electron-proxy-request-guard'"
+    document = "import { allowMainDocumentRequest } from '../window/custom-frontend/document'"
+    call = "  installElectronProxyRequestGuard(session.defaultSession)"
+    guarded_call = "  installElectronProxyRequestGuard(session.defaultSession, allowMainDocumentRequest)"
+    source = session.read_text()
+    if (
+        source.count(guard) != 1
+        or source.count(call) != 1
+        or "allowMainDocumentRequest" in source
+        or "<<<<<<<" in source
+    ):
+        raise ValueError("cannot safely update the backend session guard")
+    source = source.replace(guard, f"{document}\n{guard}").replace(call, guarded_call)
+
+    # Both old blocks must now live verbatim in the extracted session helper.
+    helper = f"export function {name}(): void {{\n" + login + "}\n"
+    if f"{document}\n{guard}" not in imports or imports not in source:
+        raise ValueError("backend session imports were not moved intact")
+    if guarded_call not in login or helper not in source:
+        raise ValueError("backend session setup was not moved intact")
+    backend.write_text(ready)
+    session.write_text(source)
+    return [backend, session]
+
+
 def repair(root):
-    changed = []
+    changed = repair_backend_session(root / "src/main/startup")
     navigation = root / "src/main/window/security/renderer-document-navigation.ts"
     if navigation.exists():
         match = re.search(
