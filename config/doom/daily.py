@@ -67,7 +67,7 @@ def merge(tree, upstream):
     conflicts = git("diff", "--name-only", "--diff-filter=U", cwd=tree)
     if conflicts:
         raise ValueError("unresolved upstream edits in " + conflicts.splitlines()[0])
-    if git("status", "--porcelain", cwd=tree):
+    if (tree / ".git").exists() and Path(git("rev-parse", "--absolute-git-dir", cwd=tree), "MERGE_HEAD").exists():
         git("commit", "-qm", f"Sync Orca {upstream[:12]} into Doom", cwd=tree)
     candidate = git("rev-parse", "HEAD", cwd=tree)
     git("merge-base", "--is-ancestor", upstream, candidate, cwd=tree)
@@ -134,7 +134,17 @@ def preflight(tree, upstream):
     bun = tree / "node_modules/bun"
     if (bun / "install.js").exists() and (bun / "bin/bun.exe").stat().st_size < 1024:
         run("node", "install.js", cwd=bun)
-    run("pnpm", "check:changed", f"--base={upstream}", "--maxWorkers=2", cwd=tree, timeout=1200)
+    try:
+        run("pnpm", "check:changed", f"--base={upstream}", "--maxWorkers=2", cwd=tree, timeout=1200)
+    except RuntimeError as error:
+        sys.stdout.flush()
+        log = (CACHE / "latest.log").read_text(errors="replace").split("+ pnpm check:changed")[-1]
+        finding = re.search(r"::error file=([^,]+),line=(\d+),title=([^:]+)::", log)
+        if finding:
+            path, line, rule = finding.groups()
+            culprit = git("blame", "--porcelain", "-L", f"{line},{line}", "--", path, cwd=tree).split()[0]
+            raise Failed(f"checking {rule} in {path}", f"Change {culprit[:12]} last edited line {line}") from error
+        raise Failed("checking the merged source", f"The attempted upstream revision was {upstream[:12]}") from error
 
 
 class Failed(Exception):
@@ -163,9 +173,11 @@ def gate(base, upstream, on_pass=None, stop_at=None, *, anchor=None):
             stage = "checking the hidden desktop"
             smoke(bundle)
             if on_pass:
-                stage = "running final checks or publishing"
+                stage = "publishing the verified app"
                 on_pass(tree, bundle, candidate)
             return candidate
+    except Failed:
+        raise
     except Exception as error:
         if stage == "checking the hidden desktop" and str(error) in (
             "Restoring the bundled frontend", "Switching to the custom frontend",
@@ -180,7 +192,7 @@ def diagnose(base, upstream, failure):
     # Rebuild the same fork with first-parent prefixes. Never publish a diagnostic candidate.
     known = git("merge-base", base, upstream)
     changes = git("rev-list", "--first-parent", "--reverse", f"{known}..{upstream}").splitlines()
-    if not changes or failure.stage in ("checkout", "running final checks or publishing"):
+    if not changes or failure.stage in ("checkout", "publishing the verified app"):
         return f"The attempted upstream revision was {upstream[:12]}"
     if len(changes) > 1:
         try:
@@ -235,6 +247,10 @@ def update(mode):
     try:
         candidate = gate(base, upstream, finish)
     except Failed as error:
+        if error.stage.startswith("checking ") and error.stage != "checking the hidden desktop":
+            raise
+        if error.stage == "publishing the verified app":
+            raise Failed(error.stage, f"Revision {upstream[:12]} stopped because {error.reason}") from error
         try:
             detail = diagnose(base, upstream, error)
         except Exception:

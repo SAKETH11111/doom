@@ -198,7 +198,14 @@ async function launch() {
   await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 40, null, {
     timeout: 25000
   })
-  assert.deepEqual(await main(inspector, `(${desktop})()`), ['Doom', home, home, data, true, false])
+  assert.deepEqual(await main(inspector, `(${desktop.toString()})()`), [
+    'Doom',
+    home,
+    home,
+    data,
+    true,
+    false
+  ])
   check(
     (await page.evaluate(() => window.api.updater.getInstallReadiness())).reason ===
       'unsupported-install',
@@ -259,7 +266,7 @@ async function verify() {
   }
   await until('simulated chat did not finish', finished)
   console.log('Switching to the custom frontend')
-  await main(inspector, `(${desktop})(false)`)
+  await main(inspector, `(${desktop.toString()})(false)`)
   await page.waitForURL('**/frontend/index.html', { timeout: 15000 })
   check(
     await page.evaluate(
@@ -268,7 +275,7 @@ async function verify() {
     'custom frontend lost its desktop bridge'
   )
   console.log('Restoring the bundled frontend')
-  await main(inspector, `(${desktop})(true)`)
+  await main(inspector, `(${desktop.toString()})(true)`)
   await page.waitForURL('**/out/renderer/index.html', { timeout: 15000 })
   await page.waitForFunction(() => window.api?.repos && document.body.innerText.length > 40, null, {
     timeout: 20000
