@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build from pinned refs in a disposable tree. No publication without --promote."""
+"""Build from pinned refs in a disposable tree. Only the promote command publishes."""
 import argparse
 from contextlib import contextmanager, redirect_stdout
 import fcntl
@@ -88,7 +88,6 @@ def assets(tree, upstream, candidate):
         run("ssh", "-oBatchMode=yes", "-oConnectTimeout=15", "intent-aws-1",
             shlex.join(args), source=pack, output=archive, timeout=800)
     run("tar", "-xf", prefix / "out.zst", cwd=tree)
-    return prefix
 
 
 def package(tree):
@@ -122,7 +121,7 @@ def actions_off():
         raise ValueError("GitHub Actions must remain disabled")
 
 
-def push(tree, upstream, before, candidate):
+def push(tree, before, candidate):
     # A lease alone could also permit a rewind. Both histories must be present.
     git("merge-base", "--is-ancestor", before, candidate, cwd=tree)
     actions_off()
@@ -133,7 +132,7 @@ def push(tree, upstream, before, candidate):
 
 def preflight(tree, upstream):
     bun = tree / "node_modules/bun"
-    if (bun / 'install.js').exists() and (bun / 'bin/bun.exe').stat().st_size < 1024:
+    if (bun / "install.js").exists() and (bun / "bin/bun.exe").stat().st_size < 1024:
         run("node", "install.js", cwd=bun)
     run("pnpm", "check:changed", f"--base={upstream}", "--maxWorkers=2", cwd=tree, timeout=1200)
 
@@ -145,7 +144,7 @@ class Failed(Exception):
         super().__init__(self.reason)
 
 
-def gate(base, upstream, on_pass=None, stop_at=None):
+def gate(base, upstream, on_pass=None, stop_at=None, *, anchor=None):
     stage = "checkout"
     try:
         with checkout(base) as tree:
@@ -154,7 +153,7 @@ def gate(base, upstream, on_pass=None, stop_at=None):
             if stop_at == stage:
                 return
             stage = "compiling the desktop on AWS 1"
-            assets(tree, upstream, candidate)
+            assets(tree, anchor or upstream, candidate)
             if stop_at == stage:
                 return
             stage = "packaging and signing the Mac app"
@@ -164,10 +163,16 @@ def gate(base, upstream, on_pass=None, stop_at=None):
             stage = "checking the hidden desktop"
             smoke(bundle)
             if on_pass:
-                stage = "publishing the verified app"
+                stage = "running final checks or publishing"
                 on_pass(tree, bundle, candidate)
             return candidate
     except Exception as error:
+        if stage == "checking the hidden desktop" and str(error) in (
+            "Restoring the bundled frontend", "Switching to the custom frontend",
+            "Starting a hidden offline desktop", "Running the simulated chat",
+            "Restarting with the same chat"
+        ):
+            stage = str(error).lower()
         raise Failed(stage, error) from error
 
 
@@ -175,8 +180,13 @@ def diagnose(base, upstream, failure):
     # Rebuild the same fork with first-parent prefixes. Never publish a diagnostic candidate.
     known = git("merge-base", base, upstream)
     changes = git("rev-list", "--first-parent", "--reverse", f"{known}..{upstream}").splitlines()
-    if not changes or failure.stage in ("checkout", "publishing the verified app"):
+    if not changes or failure.stage in ("checkout", "running final checks or publishing"):
         return f"The attempted upstream revision was {upstream[:12]}"
+    if len(changes) > 1:
+        try:
+            gate(base, known, stop_at=failure.stage)
+        except Failed:
+            return f"The known version also failed, so no upstream change was identified through {upstream[:12]}"
     low, high = 0, len(changes)-1
     while low < high:
         mid = (low+high)//2
@@ -189,7 +199,7 @@ def diagnose(base, upstream, failure):
         else:
             low = mid+1
     commit = changes[high]
-    title = git("show", "-s", "--format=%s", commit).splitlines()[0].replace(".", " ")
+    title = re.sub(r"[.!?]+", " ", git("show", "-s", "--format=%s", commit).splitlines()[0]).strip()
     return f"The first failing revision was {commit[:12]} ({title})"
 
 
@@ -215,13 +225,15 @@ def update(mode):
         if git("merge-base", before, upstream) == upstream:
             return "Doom already includes this upstream revision."
 
-    def publish(tree, bundle, candidate):
+    def finish(tree, bundle, candidate):
         preflight(tree, upstream)
+        if mode == "check":
+            return
         installed.publish(bundle, before, candidate, remote,
-                          lambda: push(tree, upstream, before, candidate))
+                          lambda: push(tree, before, candidate))
 
     try:
-        candidate = gate(base, upstream, publish if mode == "promote" else None)
+        candidate = gate(base, upstream, finish)
     except Failed as error:
         try:
             detail = diagnose(base, upstream, error)

@@ -274,10 +274,19 @@ async function verify() {
     timeout: 20000
   })
   await until('chat lost after restore', finished)
+  const preview = page.getByText(/Is the rounding fixed\? - Done/).first()
+  if (!(await preview.isVisible())) {
+    await page.getByRole('button', { name: 'Toggle sidebar', exact: true }).click({ timeout: 5000 })
+  }
+  await preview.click({ timeout: 8000 })
+  await page.getByText(reply, { exact: false }).last().waitFor({ timeout: 8000 })
   console.log('Restarting with the same chat')
   await stop()
-  await launch()
+  const restored = await launch()
   await until('chat lost after restart', finished)
+  await restored.waitForFunction((text) => document.body.innerText.includes(text), reply, {
+    timeout: 12000
+  })
   await stop()
   console.log('Verified isolated homes, updater, CLI, simulated chat, frontend swap and restart')
 }
