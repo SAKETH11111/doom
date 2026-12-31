@@ -145,7 +145,7 @@ export function DoomBotProbe({
     ],
     [workers, bot.hostId]
   )
-  const machine = useMachineNames(hosts)
+  const machine = useMachineNames(hosts, t('doom.sidebar.here', 'here'))
   // A bot's failed worker stays listed for a day.
   const since = useNowSnapshot(HOUR_MS, dayBefore, true)
   const read = useMemo((): DoomBot => {

@@ -37912,7 +37912,6 @@
       "waiting": "Waiting",
       "stalled": "No recent news",
       "new": "New",
-      "asks": "Waiting for your answer",
       "workers_one": "{{count}} worker",
       "workers_other": "{{count}} workers",
       "bots": "Bots",
@@ -37920,9 +37919,6 @@
       "settled": "Settled",
       "older": "Older",
       "snoozed": "Snoozed",
-      "needYou_one": "{{count}} needs you",
-      "needYou_other": "{{count}} need you",
-      "nothing": "Nothing needs you",
       "fewer": "Show fewer",
       "more": "{{count}} more",
       "unsettle": "Unsettle",
@@ -37930,7 +37926,15 @@
       "limited": "Out of usage until it resets",
       "here": "here",
       "inRoom_one": "{{count}} question in this group",
-      "inRoom_other": "{{count}} questions in this group"
+      "inRoom_other": "{{count}} questions in this group",
+      "noThreads": "No threads yet",
+      "status": {
+        "needsYou": "Needs You",
+        "limited": "Limited",
+        "done": "Done",
+        "woke": "Woke",
+        "noNews": "No news"
+      }
     }
   }
 }

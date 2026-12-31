@@ -1,19 +1,11 @@
 import { Fragment, useState, type ReactNode } from 'react'
-import { SnoozeWakeTime } from '@/components/sidebar/threads/snooze/SnoozeWakeTime'
 import { useTranslate } from '@/i18n/use-translate'
-import { cn } from '@/lib/class-names'
-import { isBusy, type DoomBot, type DoomDay, type DoomItem } from './doom-day'
+import type { DoomBot, DoomDay, DoomItem } from './doom-day'
 import { DOOM_ORDER, DOOM_ROWS, type DoomSection } from './doom-layout'
 import { DoomRowFrame } from './DoomRow'
 import { useDoomKeys } from './use-doom-keys'
 import './doom-sidebar.css'
 
-/** Up to this many questions show in full; more keep to one line each. */
-const WHOLE_QUESTIONS = 3
-/** Past this many, only the longest waits show, so bots and threads stay in view. */
-const NEEDS_SHOWN = 6
-const NEEDS_SHOWN_OF_MANY = 5
-const THREADS_SHOWN = 7
 const BOTS_SHOWN = 6
 const SETTLED_STEP = 20
 
@@ -61,57 +53,24 @@ export function DoomSidebarView({
       }
       return next
     })
-  const { need: Need, thread: Thread, worker: Worker, bot: BotRow } = DOOM_ROWS
+  const { thread: Thread, worker: Worker, bot: BotRow } = DOOM_ROWS
   const isCurrent = (item: DoomItem) => item.key === currentKey
-  const threadRow = (item: DoomItem, kind: DoomRowKind = 'open', end?: ReactNode) => (
+  const threadRow = (item: DoomItem, kind: DoomRowKind = 'open', wakes?: number) => (
     <Fragment key={item.key}>
       {wrap(
         item,
         kind,
-        <Thread item={item} current={isCurrent(item)} end={end} actions={actions?.(item, kind)} />
+        <Thread
+          item={item}
+          current={isCurrent(item)}
+          wakes={wakes}
+          actions={actions?.(item, kind)}
+        />
       )}
     </Fragment>
   )
-  const count = day.needs.length
-  const needs =
-    open.has('needs') || count <= NEEDS_SHOWN
-      ? day.needs
-      : day.needs.filter((item, index) => index < NEEDS_SHOWN_OF_MANY || isCurrent(item))
-  // Whatever the cap, the unseen, the running and the row in front always show.
-  const threads = open.has('threads')
-    ? day.threads
-    : day.threads.filter(
-        (item, index) =>
-          index < THREADS_SHOWN || item.state === 'new' || isBusy(item) || isCurrent(item)
-      )
   const bots = open.has('bots') ? day.bots : day.bots.slice(0, BOTS_SHOWN)
   const sections: Record<DoomSection, () => ReactNode> = {
-    needs: () =>
-      count > 0 ? (
-        <section aria-label={t('doom.sidebar.needsYou', 'Needs you')}>
-          {needs.map((item) => (
-            <Fragment key={item.key}>
-              {wrap(
-                item,
-                'open',
-                <Need
-                  item={item}
-                  current={isCurrent(item)}
-                  whole={count <= WHOLE_QUESTIONS}
-                  actions={actions?.(item, 'open')}
-                />
-              )}
-            </Fragment>
-          ))}
-          <More
-            id="needs"
-            hidden={count - needs.length}
-            open={open.has('needs')}
-            onToggle={toggle}
-            accent
-          />
-        </section>
-      ) : null,
     bots: () =>
       day.bots.length > 0 ? (
         <Section title={t('doom.sidebar.bots', 'Bots')}>
@@ -143,18 +102,17 @@ export function DoomSidebarView({
           />
         </Section>
       ) : null,
-    threads: () =>
-      day.threads.length > 0 ? (
-        <Section title={t('doom.sidebar.threads', 'Threads')}>
-          {threads.map((item) => threadRow(item))}
-          <More
-            id="threads"
-            hidden={day.threads.length - threads.length}
-            open={open.has('threads')}
-            onToggle={toggle}
-          />
-        </Section>
-      ) : null,
+    threads: () => (
+      <Section title={t('doom.sidebar.threads', 'Threads')}>
+        {day.threads.length > 0 ? (
+          day.threads.map((item) => threadRow(item))
+        ) : (
+          <p className="px-2 text-2xs leading-4 text-(--doom-ink-3)">
+            {t('doom.sidebar.noThreads', 'No threads yet')}
+          </p>
+        )}
+      </Section>
+    ),
     settled: () => (
       <Shelf
         id="settled"
@@ -181,34 +139,23 @@ export function DoomSidebarView({
         open={open.has('snoozed')}
         onToggle={toggle}
       >
-        {day.snoozed.map(({ item, until }) =>
-          threadRow(item, 'snoozed', <SnoozeWakeTime until={until} />)
-        )}
+        {day.snoozed.map(({ item, until }) => threadRow(item, 'snoozed', until))}
       </Shelf>
     )
   }
   return (
     <div data-doom-sidebar="" className="flex min-h-0 flex-1 flex-col" {...keys}>
-      <header className="flex h-11 shrink-0 items-center gap-0.5 pr-2 pl-4">
-        <h2
-          data-doom-fade=""
-          className="flex-1 text-[13px] leading-5 font-medium"
-          aria-live="polite"
-        >
-          {count > 0
-            ? t('doom.sidebar.needYou', '{{count}} need you', {
-                count,
-                defaultValue_one: '{{count}} needs you'
-              })
-            : t('doom.sidebar.nothing', 'Nothing needs you')}
-        </h2>
-        {tools}
-      </header>
       {notices}
-      <div className="worktree-sidebar-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-2 pb-4">
-        {DOOM_ORDER.map((section) => (
-          <Fragment key={section}>{sections[section]()}</Fragment>
-        ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* On the first heading's line, which stays put, so neither needs a bar of its own. */}
+        <div className="absolute top-0 right-[11px] z-20 flex h-9 items-center gap-0.5">
+          {tools}
+        </div>
+        <div className="worktree-sidebar-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto pb-4 pl-2">
+          {DOOM_ORDER.map((section) => (
+            <Fragment key={section}>{sections[section]()}</Fragment>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -217,7 +164,9 @@ export function DoomSidebarView({
 function Section({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
   return (
     <section aria-label={title}>
-      <h3 className="flex h-7 items-center px-2 text-xs text-(--doom-ink-3)">{title}</h3>
+      <h3 className="sticky top-0 z-10 flex h-9 items-center bg-worktree-sidebar px-2 text-xs text-(--doom-ink-3)">
+        {title}
+      </h3>
       {children}
     </section>
   )
@@ -226,19 +175,15 @@ function Section({ title, children }: { title: string; children: ReactNode }): R
 function MoreRow({
   id,
   label,
-  accent = false,
   onOpen
 }: {
   id: string
   label: string
-  accent?: boolean
   onOpen: () => void
 }): React.JSX.Element {
   return (
     <DoomRowFrame id={`more:${id}`} label={label} onOpen={onOpen} className="h-8 px-2">
-      <span className={cn('text-xs', accent ? 'text-(--doom-accent)' : 'text-(--doom-ink-3)')}>
-        {label}
-      </span>
+      <span className="text-xs text-(--doom-ink-3)">{label}</span>
     </DoomRowFrame>
   )
 }
@@ -247,20 +192,17 @@ function More({
   id,
   hidden,
   open,
-  accent,
   onToggle
 }: {
   id: DoomFold
   hidden: number
   open: boolean
-  accent?: boolean
   onToggle: (id: DoomFold) => void
 }): React.JSX.Element | null {
   const t = useTranslate()
   return hidden > 0 || open ? (
     <MoreRow
       id={id}
-      accent={accent && !open}
       label={
         open
           ? t('doom.sidebar.fewer', 'Show fewer')

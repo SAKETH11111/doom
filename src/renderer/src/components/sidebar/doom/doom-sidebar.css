@@ -1,4 +1,4 @@
-/* Doom's sidebar: three inks, one accent, one moving mark. */
+/* Doom's sidebar: three inks, and colour only where the user is wanted. */
 /* A quieter frame in the dark, so the work beside it comes forward. */
 .dark[data-doom-frame],
 .dark [data-doom-frame] {
@@ -8,16 +8,26 @@
 [data-doom-sidebar] {
   --doom-ink: var(--worktree-sidebar-foreground);
   --doom-ink-2: color-mix(in srgb, var(--doom-ink) 72%, transparent);
-  --doom-ink-3: color-mix(in srgb, var(--doom-ink) 58%, transparent);
+  --doom-ink-3: color-mix(in srgb, var(--doom-ink) 60%, transparent);
   --doom-hover: color-mix(in srgb, var(--doom-ink) 6%, transparent);
   --doom-current: color-mix(in srgb, var(--doom-ink) 9%, transparent);
   --doom-accent: var(--color-blue-600);
+  --doom-ring: inset 0 0 0 1.5px var(--doom-accent);
   --doom-failed: var(--destructive);
+  /* Words at 11px need 4.5:1 on a row at rest, hovered and current; these are the first steps that have it. */
+  --doom-needs-word: var(--color-blue-700);
+  --doom-failed-word: var(--color-red-700);
+  --doom-news-word: var(--color-green-800);
+  /* Mixed with the sidebar, not the row, so the chip is one colour in every row. */
+  --doom-chip: color-mix(in srgb, var(--doom-needs-word) 14%, var(--worktree-sidebar));
   color: var(--doom-ink);
 }
 
 .dark [data-doom-sidebar] {
   --doom-accent: var(--color-blue-400);
+  --doom-needs-word: var(--color-blue-400);
+  --doom-failed-word: var(--color-red-400);
+  --doom-news-word: var(--color-green-500);
 }
 
 [data-doom-fade] {
@@ -29,6 +39,7 @@
 
 [data-doom-row] {
   border-radius: var(--radius-md);
+  background: var(--doom-fill, transparent);
   outline: none;
   transition: background-color 100ms;
 }
@@ -36,33 +47,62 @@
 [data-doom-row]:hover,
 [data-doom-row]:has(:focus-visible),
 [data-doom-row]:has([aria-haspopup='menu'][data-state='open']) {
-  background: var(--doom-hover);
+  --doom-fill: var(--doom-hover);
 }
 
 [data-doom-row][data-current] {
-  background: var(--doom-current);
+  --doom-fill: var(--doom-current);
 }
 
 [data-doom-row]:has([data-doom-target]:focus-visible) {
-  box-shadow: inset 0 0 0 1.5px var(--doom-accent);
+  box-shadow: var(--doom-ring);
 }
 
+/* A pixel of ground above each fill parts a hovered row from the current one; the whole row still takes the press. */
+[data-doom-thread] {
+  isolation: isolate;
+  background: none;
+}
+
+[data-doom-thread]::before {
+  position: absolute;
+  inset: 1px 0 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--doom-fill, transparent);
+  content: '';
+  transition: background-color 100ms;
+}
+
+[data-doom-thread]:has([data-doom-target]:focus-visible) {
+  box-shadow: none;
+}
+
+[data-doom-thread]:has([data-doom-target]:focus-visible)::before {
+  box-shadow: var(--doom-ring);
+}
+
+/* Its height is known, so the browser can leave out the rows it does not show. */
+[data-doom-thread] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+}
+
+/* The buttons stand where the age stood: the title, the status and the place stay to be read. */
 [data-doom-actions] {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 [data-doom-row]:hover [data-doom-actions],
 [data-doom-row]:has(:focus-visible) [data-doom-actions],
 [data-doom-row]:has([aria-haspopup='menu'][data-state='open']) [data-doom-actions] {
-  opacity: 1;
-  pointer-events: auto;
+  display: flex;
 }
 
 [data-doom-row]:hover [data-doom-rest],
 [data-doom-row]:has(:focus-visible) [data-doom-rest],
 [data-doom-row]:has([aria-haspopup='menu'][data-state='open']) [data-doom-rest] {
-  visibility: hidden;
+  display: none;
 }
 
 [data-doom-title] {
@@ -108,7 +148,8 @@
     animation: none;
   }
 
-  [data-doom-row] {
+  [data-doom-row],
+  [data-doom-thread]::before {
     transition: none;
   }
 }

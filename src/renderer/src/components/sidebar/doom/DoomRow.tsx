@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { BotAvatar } from '@/components/bots/avatars/BotAvatar'
 import { BotGroupFaces } from '@/components/bots/groups/BotGroupFaces'
-import { ThreadRowTime } from '@/components/sidebar/threads/unified/ThreadRowTime'
 import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -14,7 +13,7 @@ import { liveState, type DoomBot, type DoomItem, type DoomState } from './doom-d
 function DoomMark({ state }: { state: DoomState }): React.JSX.Element | null {
   switch (state) {
     case 'asks':
-      return <span className="block size-1.5 rounded-full bg-(--doom-accent)" />
+      return <span data-doom-asks="" className="block size-1.5 rounded-full bg-(--doom-accent)" />
     case 'failed':
     case 'stopped':
       return <span className="block size-1.5 rounded-full bg-(--doom-failed)" />
@@ -24,7 +23,10 @@ function DoomMark({ state }: { state: DoomState }): React.JSX.Element | null {
       return <span data-doom-paused="" />
     case 'stalled':
       return <span data-doom-flat="" />
-    case 'new':
+    case 'limited':
+    case 'done':
+    case 'unread':
+    case 'woke':
     case 'quiet':
       return null
   }
@@ -56,8 +58,10 @@ export function useStateWord(state: DoomState): string | undefined {
       return t('doom.sidebar.waiting', 'Waiting')
     case 'stalled':
       return t('doom.sidebar.stalled', 'No recent news')
-    case 'new':
-      return t('doom.sidebar.new', 'New')
+    case 'limited':
+    case 'done':
+    case 'unread':
+    case 'woke':
     case 'quiet':
       return undefined
   }
@@ -70,7 +74,7 @@ export function DoomRowFrame({
   expanded,
   onOpen,
   className,
-  actions,
+  thread = false,
   children
 }: {
   id: string
@@ -79,8 +83,8 @@ export function DoomRowFrame({
   expanded?: boolean
   onOpen?: () => void
   className?: string
-  /** Take the place of the row's end on hover and focus. */
-  actions?: ReactNode
+  /** Lets the browser skip drawing it off screen. */
+  thread?: boolean
   children: ReactNode
 }): React.JSX.Element {
   return (
@@ -88,6 +92,7 @@ export function DoomRowFrame({
       data-doom-row=""
       className={cn('relative', className)}
       data-current={current ? '' : undefined}
+      data-doom-thread={thread ? '' : undefined}
     >
       <button
         type="button"
@@ -101,22 +106,11 @@ export function DoomRowFrame({
         className="absolute inset-0 rounded-[inherit] outline-none"
       />
       <div className="pointer-events-none flex h-full min-w-0 items-center">{children}</div>
-      {actions ? (
-        <div data-doom-actions="" className="absolute top-0 right-1.5 flex h-8 items-center gap-1">
-          {actions}
-        </div>
-      ) : null}
     </div>
   )
 }
 
-function DoomFace({
-  owner,
-  small = false
-}: {
-  owner: Pick<DoomBot, 'bot' | 'group'>
-  small?: boolean
-}): React.JSX.Element | null {
+function DoomFace({ owner }: { owner: Pick<DoomBot, 'bot' | 'group'> }): React.JSX.Element | null {
   const { bot, group } = owner
   if (group) {
     return (
@@ -127,118 +121,7 @@ function DoomFace({
       />
     )
   }
-  return bot ? (
-    <BotAvatar
-      bot={bot}
-      className={cn('text-3xs', small ? 'size-4 rounded-sm' : 'size-5 rounded-[5px]')}
-    />
-  ) : null
-}
-
-/** Something that waits for the user: what it is, then what it asks, in the one accent. */
-export function DoomNeedRow({
-  item,
-  current,
-  whole,
-  actions
-}: {
-  item: DoomItem
-  current: boolean
-  /** Lets the question wrap, so it can be answered without opening it first. */
-  whole: boolean
-  actions?: ReactNode
-}): React.JSX.Element {
-  const t = useTranslate()
-  const failed = item.state === 'failed'
-  const line =
-    item.line ||
-    (failed
-      ? t('doom.sidebar.failed', 'Failed')
-      : t('doom.sidebar.asks', 'Waiting for your answer'))
-  return (
-    <DoomRowFrame
-      id={item.key}
-      label={[item.title, item.bot?.name, line].filter(Boolean).join(', ')}
-      current={current}
-      onOpen={item.open}
-      actions={actions}
-      className="px-2 py-1.5"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex h-5 items-center gap-2">
-          <span data-doom-fade="" className="flex-1 text-[13px] leading-5 font-medium">
-            {item.title}
-          </span>
-          {item.bot ? (
-            <span data-doom-rest={actions ? '' : undefined} className="shrink-0">
-              <DoomFace owner={{ bot: item.bot }} small />
-            </span>
-          ) : null}
-        </div>
-        <div
-          data-doom-fade={whole ? undefined : ''}
-          className={cn(
-            'text-xs leading-4',
-            whole && 'line-clamp-2',
-            failed ? 'text-(--doom-failed)' : 'text-(--doom-accent)'
-          )}
-        >
-          {line}
-        </div>
-      </div>
-    </DoomRowFrame>
-  )
-}
-
-/** One line: what it is, and how long ago or how it is going. */
-export function DoomThreadRow({
-  item,
-  current,
-  end,
-  actions
-}: {
-  item: DoomItem
-  current: boolean
-  end?: ReactNode
-  actions?: ReactNode
-}): React.JSX.Element {
-  const word = useStateWord(item.state)
-  const { state } = item
-  return (
-    <DoomRowFrame
-      id={item.key}
-      label={[item.title, word].filter(Boolean).join(', ')}
-      current={current}
-      onOpen={item.open}
-      actions={actions}
-      className="h-8 px-2"
-    >
-      <span
-        data-doom-fade=""
-        className={cn(
-          'flex-1 text-[13px] leading-5',
-          state === 'new' ? 'font-medium' : current ? '' : 'text-(--doom-ink-2)'
-        )}
-      >
-        {item.title}
-      </span>
-      <span
-        data-doom-rest={actions ? '' : undefined}
-        className="ml-2 flex shrink-0 items-center gap-1.5 text-(--doom-ink-3)"
-      >
-        {end ?? (
-          <>
-            <DoomMark state={state} />
-            {state === 'stalled' ? (
-              <DoomSilence since={item.at} />
-            ) : (
-              <ThreadRowTime at={item.at} layout="corner" />
-            )}
-          </>
-        )}
-      </span>
-    </DoomRowFrame>
-  )
+  return bot ? <BotAvatar bot={bot} className="size-5 rounded-[5px] text-3xs" /> : null
 }
 
 /** One of a bot's workers: the job, then where it runs if there is room left. */
@@ -294,7 +177,7 @@ export function DoomBotRow({
 }): React.JSX.Element {
   const t = useTranslate()
   const { workers } = bot
-  const live = liveState(workers) ?? (bot.replying ? 'working' : undefined)
+  const live = liveState(bot)
   const label = t('doom.sidebar.workers', '{{count}} workers', {
     count: workers.length,
     defaultValue_one: '{{count}} worker'

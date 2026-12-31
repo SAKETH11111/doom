@@ -26,7 +26,6 @@ import { useUnifiedThreadActions } from '../threads/unified/unified-threads-stor
 import { focusActiveWorkspaceSurfaceFromSidebar } from '../worktree-list/navigation/focus-workspace-surface'
 import { selectSidebarCycleOrigin } from '../worktree-list/navigation/sidebar-keyboard-cycle-state'
 import { arrangeDay, type DoomBot, type DoomItem } from './doom-day'
-import { DOOM_ORDER } from './doom-layout'
 import { DoomBotProbe } from './DoomBotProbe'
 import { DoomGroupProbe } from './DoomGroupProbe'
 import { DoomHoverCard } from './DoomHoverCard'
@@ -81,18 +80,13 @@ export function DoomSidebar({ onOpen }: { onOpen: () => void }): React.JSX.Eleme
       ? entry.kind === 'group' && entry.group.id === findBotGroupRoom(groups, roomId)?.group.id
       : folderWorkspaceKey(entry.home.id) === front
   )
-  const day = arrangeDay(
-    {
-      bots,
-      threads: threads.map((item) => withOpen(item, actions?.open)),
-      settled: settled.map((item) => withOpen(item, actions?.open)),
-      snoozed: snoozed.map(({ item, until }) => ({ item: withOpen(item, actions?.open), until }))
-    },
-    DOOM_ORDER.includes('needs')
-  )
-  const steps = [...day.needs, ...day.threads].flatMap(({ thread }) =>
-    thread && !thread.saved ? [thread] : []
-  )
+  const day = arrangeDay({
+    bots,
+    threads: threads.map((item) => withOpen(item, actions?.open)),
+    settled: settled.map((item) => withOpen(item, actions?.open)),
+    snoozed: snoozed.map(({ item, until }) => ({ item: withOpen(item, actions?.open), until }))
+  })
+  const steps = day.threads.flatMap(({ thread }) => (thread && !thread.saved ? [thread] : []))
   const parts: DoomRowParts = actions
     ? {
         actions: (item, kind) =>

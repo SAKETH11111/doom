@@ -12,38 +12,55 @@ import { chooseDoomSidebar } from './doom-sidebar-switch'
 const BUSY: DaySeed = {
   front: 'Rename plans to tiers',
   threads: [
+    { title: 'Dark mode for receipts', repo: 'shop', state: 'working', minutes: 2 },
     {
       title: 'Refunds for partial orders',
+      repo: 'shop',
+      host: 'studio-mac',
       state: 'asks',
       minutes: 14,
       says: 'Refund shipping too, or only the items?'
     },
-    {
-      title: 'Move search to the new index',
-      state: 'failed',
-      minutes: 6,
-      says: 'The index build ran out of disk'
-    },
-    { title: 'Trim the welcome email', state: 'new', minutes: 8 },
+    { title: 'Trim the welcome email', repo: 'site', state: 'new', minutes: 8 },
     {
       title: 'Why is the export slow on Mondays?',
+      repo: 'shop',
+      host: 'attic-linux',
       state: 'new',
       minutes: 31,
       agent: 'codex',
       model: 'gpt-6.3-astra'
     },
-    { title: 'Rename plans to tiers', state: 'read', minutes: 55 },
-    { title: 'Weekly numbers for the board', state: 'read', minutes: 120 },
+    {
+      title: 'Upgrade the date library',
+      repo: 'shop',
+      host: 'attic-linux',
+      state: 'waiting',
+      minutes: 11
+    },
+    { title: 'Rename plans to tiers', repo: 'site', state: 'read', minutes: 55 },
+    {
+      title: 'Move search to the new index',
+      repo: 'shop',
+      host: 'studio-mac',
+      state: 'failed',
+      minutes: 6,
+      says: 'The index build ran out of disk'
+    },
+    { title: 'Weekly numbers for the board', repo: 'site', state: 'read', minutes: 120 },
     {
       title: 'Compare map providers',
+      repo: 'shop',
+      host: 'studio-mac',
       state: 'read',
-      minutes: 300,
-      agent: 'codex',
-      model: 'gpt-6.3-astra'
+      minutes: 300
     },
-    { title: 'Dark mode for receipts', state: 'working', minutes: 2 },
-    { title: 'Upgrade the date library', state: 'working', minutes: 11 },
-    { title: 'Fix the flaky upload test', state: 'silent', minutes: 47 }
+    {
+      title: 'Work out why last quarter\u2019s export takes nine minutes on older laptops',
+      repo: 'shop',
+      state: 'read',
+      minutes: 1500
+    }
   ],
   bots: [
     {
@@ -194,38 +211,43 @@ const unfold = async (frame: HTMLElement, name: string) => {
   await pause(50)
 }
 
-const LONG =
-  'Work out why the export of last quarter takes nine minutes on the older laptops and fix it'
-const many = (count: number, state: 'asks' | 'read', words: string): DaySeed['threads'] =>
-  Array.from({ length: count }, (_, index) => ({
-    title: `${words} ${index + 1}`,
-    state,
-    minutes: 10 + index * 7,
-    says: `Which way for number ${index + 1}, the quick one or the careful one?`
-  }))
+const REPEATED = Array.from({ length: 4 }, (_, round) =>
+  BUSY.threads.map((thread) =>
+    round ? { ...thread, title: `${thread.title} ${round + 1}` } : thread
+  )
+).flat()
+const threadsOnly = (threads: DaySeed['threads'], extra: Partial<DaySeed> = {}): DaySeed => ({
+  front: BUSY.front,
+  threads,
+  ...extra
+})
+const STATES: DaySeed['threads'] = [
+  { title: 'Fix the flaky upload test', repo: 'shop', state: 'silent', minutes: 47 },
+  ...BUSY.threads.slice(0, 7)
+]
+const LONG_NAMES: DaySeed = threadsOnly([
+  {
+    title: 'Settle the numbers with accounting before the month closes',
+    repo: 'long',
+    host: 'conference-room-display',
+    state: 'asks',
+    minutes: 14
+  },
+  { title: 'Rename plans to tiers', repo: 'long', state: 'read', minutes: 55 },
+  { title: 'Why?', repo: 'shop', host: 'conference-room-display', state: 'new', minutes: 700 }
+])
 
 export const busy = scene(BUSY)
 export const busyInOrca = scene(BUSY, { ours: false })
-export const nothing = scene({
-  ...BUSY,
-  threads: BUSY.threads.filter(({ state }) => state === 'new' || state === 'read'),
-  bots: BUSY.bots?.map((bot) => ({ ...bot, workers: [] }))
-})
-export const twelveAsk = scene({
-  ...BUSY,
-  threads: [...many(11, 'asks', 'Choose the layout for page'), ...BUSY.threads.slice(2)]
-})
-export const forty = scene({
-  ...BUSY,
-  threads: [...BUSY.threads, ...many(30, 'read', 'Older thread')]
-})
-export const longTitle = scene({
-  ...BUSY,
-  threads: [
-    { title: LONG, state: 'asks', minutes: 3, says: LONG },
-    { title: `${LONG}.`, state: 'new', minutes: 4 }
-  ]
-})
+export const nothing = scene({ threads: [] })
+export const rows = scene(threadsOnly(BUSY.threads), { height: 520 })
+export const rowsNarrow = scene(threadsOnly(BUSY.threads), { width: 220, height: 520 })
+export const rowsWide = scene(threadsOnly(BUSY.threads), { width: 360, height: 520 })
+export const everyStatus = scene(threadsOnly(STATES), { height: 420 })
+export const longNames = scene(LONG_NAMES, { height: 240 })
+export const longNamesNarrow = scene(LONG_NAMES, { width: 220, height: 240 })
+export const forty = scene({ ...BUSY, threads: REPEATED }, { height: 1000 })
+export const fortyWhole = scene(threadsOnly(REPEATED), { height: 1720 })
 export const narrow = scene(BUSY, { width: 220 })
 export const botWithSix = scene(BUSY, {
   interact: async (frame) => {
@@ -233,10 +255,8 @@ export const botWithSix = scene(BUSY, {
     need(row?.querySelector<HTMLElement>('[data-doom-fold]'), 'its fold').click()
     await until('its six workers show', () => !!target(frame, 'Smoke test on Windows'))
     const asks = [...frame.querySelectorAll('[aria-label^="Sign the Windows build"]')]
-    if (asks.length !== 2) {
-      throw new Error(
-        `The asking worker shows ${asks.length} times, not once above and once in its bot`
-      )
+    if (asks.length !== 1) {
+      throw new Error(`The asking worker shows ${asks.length} times, not once in its bot`)
     }
   }
 })
@@ -248,14 +268,16 @@ const inRoom = (state: 'waiting' | 'working', title: string) =>
       interact: (frame) =>
         until(title, () =>
           state === 'waiting'
-            ? !!target(section(frame, 'Needs you'), 'Launch crew')
+            ? !!target(section(frame, 'Bots'), 'Launch crew')
+                ?.closest('[data-doom-row]')
+                ?.querySelector('[data-doom-asks]')
             : !!target(section(frame, 'Bots'), 'Launch crew')
                 ?.closest('[data-doom-row]')
                 ?.querySelector('[data-doom-running]')
         )
     }
   )
-export const roomAsks = inRoom('waiting', 'a question in a group room needs you')
+export const roomAsks = inRoom('waiting', 'a question in a group room marks its row')
 export const roomReplies = inRoom('working', 'a group room shows it is answering')
 
 /** Settles by button and takes it back with the undo key; Orca's own saved history does both. */
@@ -305,6 +327,10 @@ export const keysOnly = scene(BUSY, {
     await until('it is snoozed', () => !target(section(frame, 'Threads'), title))
     await unfold(frame, 'Snoozed')
     await until('it is in Snoozed', () => !!target(section(frame, 'Snoozed'), title))
+    await until(
+      'undo is offered',
+      () => !!frame.querySelector('footer')?.textContent?.includes('Snoozed')
+    )
     press('z', { ctrlKey: true })
     await until('undo wakes it', () => !!target(section(frame, 'Threads'), title))
   }

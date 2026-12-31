@@ -33,7 +33,9 @@ const FAULT = 'server_error'
 
 type Seed = {
   title: string
-  state: 'asks' | 'failed' | 'working' | 'silent' | 'new' | 'read'
+  state: 'asks' | 'failed' | 'working' | 'waiting' | 'silent' | 'new' | 'read'
+  /** Another computer it runs on. */
+  host?: string
   minutes: number
   repo?: string
   says?: string
@@ -72,6 +74,13 @@ export type DaySeed = {
 
 const REPOS: Repo[] = [
   {
+    id: 'long',
+    path: '/work/long',
+    displayName: 'lantern-internal-reporting',
+    badgeColor: '#737373',
+    addedAt: 0
+  },
+  {
     id: 'shop',
     path: '/work/shop',
     displayName: 'lantern-shop',
@@ -80,7 +89,7 @@ const REPOS: Repo[] = [
   },
   { id: 'site', path: '/work/site', displayName: 'lantern-site', badgeColor: '#16a34a', addedAt: 0 }
 ]
-const HOSTS = ['studio-mac', 'attic-linux', 'den-windows']
+const HOSTS = ['conference-room-display', 'studio-mac', 'attic-linux', 'den-windows']
 
 const slug = (title: string) =>
   title
@@ -96,7 +105,13 @@ const question = (text: string) =>
     ]
   })
 
-function statusOf(seed: Seed, paneKey: string, worktreeId: string, now: number): AgentStatusEntry {
+function statusOf(
+  seed: Seed,
+  paneKey: string,
+  worktreeId: string,
+  now: number,
+  sentAt = now - seed.minutes * MIN
+): AgentStatusEntry {
   const at = now - seed.minutes * MIN
   const base = {
     paneKey,
@@ -106,6 +121,7 @@ function statusOf(seed: Seed, paneKey: string, worktreeId: string, now: number):
     prompt: seed.title,
     stateHistory: [],
     stateStartedAt: at,
+    turnStartedAt: sentAt,
     updatedAt: seed.state === 'working' ? now : at
   }
   switch (seed.state) {
@@ -131,6 +147,8 @@ function statusOf(seed: Seed, paneKey: string, worktreeId: string, now: number):
     case 'working':
     case 'silent':
       return { ...base, state: 'working' }
+    case 'waiting':
+      return { ...base, state: 'working', workingMode: 'monitoring', updatedAt: now }
     case 'new':
     case 'read':
       return { ...base, state: 'done', lastAssistantMessage: seed.says ?? 'Done.' }
@@ -191,12 +209,14 @@ export function seedDay({
       path: `/work/${name}`,
       displayName: name,
       branch: `refs/heads/${name}`,
-      lastActivityAt: at
+      lastActivityAt: at,
+      ...(seed.host ? { hostId: `runtime:${seed.host}` as const } : {})
     })
     worktrees.push(worktree)
     const tabId = `tab-${name}`
     const paneKey = `${tabId}:${leaf(index)}`
-    const created = at - 30 * MIN
+    // Written to in the order given, whatever each has done since.
+    const created = now - (60 + index * 10) * MIN
     tabsByWorktree[worktree.id] = [
       {
         id: tabId,
@@ -228,7 +248,7 @@ export function seedDay({
     ]
     layouts[tabId] = { root: null, activeLeafId: leaf(index), expandedLeafId: null }
     ptys[tabId] = [`pty-${tabId}`]
-    statuses.push(statusOf(seed, paneKey, worktree.id, now))
+    statuses.push(statusOf(seed, paneKey, worktree.id, now, created))
     if (seed.state === 'new' || seed.state === 'failed') {
       unreadPanes[paneKey] = 'agent-completion'
     } else {
@@ -435,6 +455,7 @@ export function seedDay({
     repos: REPOS,
     worktreesByRepo: {
       shop: worktrees.filter(({ repoId }) => repoId === 'shop'),
+      long: worktrees.filter(({ repoId }) => repoId === 'long'),
       site: worktrees.filter(({ repoId }) => repoId === 'site')
     },
     folderWorkspaces: [
@@ -475,6 +496,6 @@ export function seedDay({
     unreadAgentCompletionPanes: unreadPanes,
     activeWorktreeId: frontWorktree,
     activeWorkspaceKey: frontWorktree && worktreeWorkspaceKey(frontWorktree),
-    settings: getDefaultSettings('/home/me')
+    settings: { ...getDefaultSettings('/home/me'), machineName: 'birch-mbp' }
   } as unknown as Partial<ReturnType<typeof useAppStore.getState>>)
 }
