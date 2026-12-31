@@ -18,7 +18,9 @@ import { LazySetupScriptPromptCard } from './setup-script-prompts/LazySetupScrip
 import { SidebarUpdatePillGate } from './updates/SidebarUpdatePillGate'
 import { WorktreeListGate } from './worktree-list/listing/WorktreeListGate'
 import WslMovedProjectsSection from '../wsl-move/WslMovedProjectsSection'
-import SidebarToolbar from './chrome/SidebarToolbar'
+import { DoomFooter } from './doom/DoomFooter'
+import { DoomSidebar } from './doom/LazyDoomSidebar'
+import { useDoomSidebar } from './doom/doom-sidebar-switch'
 import WorkspaceKanbanDrawer from './workspace-board/surface/WorkspaceKanbanDrawer'
 import type { VirtualizedScrollAnchor } from '@/lib/list-interaction/virtualized-scrolling/useVirtualizedScrollAnchor'
 import { useSidebarProjectDrop } from './project-admission/drop/useSidebarProjectDrop'
@@ -79,6 +81,7 @@ function Sidebar({
   const secondarySidebar = isSecondarySidebarWindow()
   const tabWindow = isTabWindow()
   const setScoped = projectScoped || secondarySidebar || tabWindow
+  const doom = useDoomSidebar(!setScoped)
   const unified = !setScoped && settings?.experimentalUnifiedSidebar === true
   const body = useAppStoreKey('sidebarBody')
   const showAgentDashboard = !setScoped && settings?.experimentalAgentDashboardPopout === true
@@ -329,6 +332,8 @@ function Sidebar({
                       projectsCollapseTarget={collapseTarget}
                       onProjectsCollapseTargetChange={setCollapseTarget}
                     />
+                  ) : doom && rowsMounted && !showingAgents ? (
+                    <DoomSidebar onOpen={closeWorkspaceBoard} />
                   ) : (
                     <>
                       {!rowsMounted || (activityInbox && showingAgents) ? null : (
@@ -359,7 +364,8 @@ function Sidebar({
                   <LazySetupScriptPromptCard />
                   <SidebarUpdatePillGate />
 
-                  <SidebarToolbar
+                  <DoomFooter
+                    active={doom}
                     workspaceBoardAvailable={workspaceBoardAvailable}
                     workspaceBoardOpen={workspaceBoardOpen}
                     workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen}

@@ -1,0 +1,114 @@
+/* Doom's sidebar: three inks, one accent, one moving mark. */
+/* A quieter frame in the dark, so the work beside it comes forward. */
+.dark[data-doom-frame],
+.dark [data-doom-frame] {
+  --worktree-sidebar: var(--sidebar);
+}
+
+[data-doom-sidebar] {
+  --doom-ink: var(--worktree-sidebar-foreground);
+  --doom-ink-2: color-mix(in srgb, var(--doom-ink) 72%, transparent);
+  --doom-ink-3: color-mix(in srgb, var(--doom-ink) 58%, transparent);
+  --doom-hover: color-mix(in srgb, var(--doom-ink) 6%, transparent);
+  --doom-current: color-mix(in srgb, var(--doom-ink) 9%, transparent);
+  --doom-accent: var(--color-blue-600);
+  --doom-failed: var(--destructive);
+  color: var(--doom-ink);
+}
+
+.dark [data-doom-sidebar] {
+  --doom-accent: var(--color-blue-400);
+}
+
+[data-doom-fade] {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+[data-doom-row] {
+  border-radius: var(--radius-md);
+  outline: none;
+  transition: background-color 100ms;
+}
+
+[data-doom-row]:hover,
+[data-doom-row]:has(:focus-visible),
+[data-doom-row]:has([aria-haspopup='menu'][data-state='open']) {
+  background: var(--doom-hover);
+}
+
+[data-doom-row][data-current] {
+  background: var(--doom-current);
+}
+
+[data-doom-row]:has([data-doom-target]:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px var(--doom-accent);
+}
+
+[data-doom-actions] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-doom-row]:hover [data-doom-actions],
+[data-doom-row]:has(:focus-visible) [data-doom-actions],
+[data-doom-row]:has([aria-haspopup='menu'][data-state='open']) [data-doom-actions] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+[data-doom-row]:hover [data-doom-rest],
+[data-doom-row]:has(:focus-visible) [data-doom-rest],
+[data-doom-row]:has([aria-haspopup='menu'][data-state='open']) [data-doom-rest] {
+  visibility: hidden;
+}
+
+[data-doom-title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* An open ring that turns. */
+[data-doom-running] {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--doom-ink) 18%, transparent);
+  border-top-color: var(--doom-ink);
+  animation: doom-turn 1.6s linear infinite;
+}
+
+[data-doom-paused] {
+  display: block;
+  width: 6px;
+  height: 7px;
+  border: solid var(--doom-ink-3);
+  border-width: 0 2px;
+}
+
+[data-doom-flat] {
+  display: block;
+  width: 9px;
+  height: 1.5px;
+  background: var(--doom-ink);
+}
+
+@keyframes doom-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-doom-running] {
+    animation: none;
+  }
+
+  [data-doom-row] {
+    transition: none;
+  }
+}
