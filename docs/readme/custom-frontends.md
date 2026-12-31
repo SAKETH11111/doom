@@ -12,7 +12,7 @@ Use a renderer built against the same desktop version. An older server renderer 
 
 ## Recovery
 
-**View → Restore Bundled Frontend** clears the saved choice and reloads the main window, even if the page is blank or frozen. On Windows and Linux, press **F10** or **Alt+V** to open View from a custom page. To restore directly, press **Ctrl+Alt+Shift+R** or **⌘⌥⇧R** on macOS. If a custom page ignores the window close button, the desktop offers the View menu. If the page stops responding to script, the desktop app replaces the renderer. The last unsaved edits on a frozen page may be lost.
+**View → Restore Bundled Frontend** clears the saved choice and reloads the main window, even if the page is blank or frozen. On Windows and Linux, press **F10** or **Alt+V** to open View from a custom page. To restore directly, press **Ctrl+Alt+Shift+R** or **⌘⌥⇧R** on macOS. If a custom page ignores the window close button, the desktop offers the View menu. If the page stops responding to script, the desktop app replaces the renderer. Restore requests a save first, but a broken page cannot veto recovery. If it freezes or refuses the save, its latest unsaved edits may be lost.
 
 Startup and crash recovery always open the bundled interface. To try the previous source again, choose **View → Use Custom Frontend… → Use Last Source** and review it before granting access. The app never silently trusts a new program that takes over a saved port after you quit.
 

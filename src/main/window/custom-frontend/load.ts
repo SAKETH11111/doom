@@ -13,6 +13,10 @@ import type { Frontend } from './source'
 
 const active = new WeakMap<BrowserWindow, Frontend | null>()
 
+export function isCustomFrontend(window: BrowserWindow): boolean {
+  return !!active.get(window)
+}
+
 async function navigate(window: BrowserWindow, frontend: Frontend | null): Promise<void> {
   const contents = window.webContents
   const dev = !app.isPackaged && process.env.ELECTRON_RENDERER_URL
@@ -23,7 +27,7 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
     contents.on('will-prevent-unload', allowRestore)
   }
   if (!active.has(window)) {
-    installFrontendRecoveryMenu(window, () => !!active.get(window))
+    installFrontendRecoveryMenu(window, () => isCustomFrontend(window))
     if (app.isPackaged) {
       installDraftHost(contents)
     }

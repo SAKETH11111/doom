@@ -9,6 +9,7 @@ export function mainDocumentTrust(id: number, url: string): boolean | undefined 
   return root === undefined ? undefined : isRendererDocumentNavigation(root, url)
 }
 
+// Share the proxy guard because Electron allows only one onBeforeRequest listener per session.
 export function allowMainDocumentRequest(
   details: Electron.OnBeforeRequestListenerDetails
 ): boolean {

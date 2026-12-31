@@ -9,11 +9,9 @@ export function installElectronProxyRequestGuard(
   proxySession: Session,
   allowRequest?: (details: Electron.OnBeforeRequestListenerDetails) => boolean
 ): void {
-  // Electron allows only one onBeforeRequest listener per session.
   proxySession.webRequest.onBeforeRequest((details, callback) => {
     if (allowRequest?.(details) === false) {
-      callback({ cancel: true })
-      return
+      return callback({ cancel: true })
     }
     if (!PROXIED_SCHEME.test(details.url)) {
       callback({})

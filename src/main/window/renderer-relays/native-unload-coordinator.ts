@@ -21,7 +21,7 @@ const NATIVE_UNLOAD_PREPARE_DEADLINE_MS =
 
 type ReloadOptions = {
   ignoreCache: boolean
-  navigate?: () => void
+  navigate?: { restore: boolean; start: () => void }
   requireSaved: boolean
   canReload?: () => boolean
   replacedByClose?: boolean
@@ -217,11 +217,8 @@ export async function reloadWithRendererCheckpoint(
 
 export function navigateWithRendererCheckpoint(
   contents: WebContents,
-  navigate: () => void
+  navigate: NonNullable<ReloadOptions['navigate']>
 ): Promise<boolean> {
-  if (reloads.has(contents)) {
-    return Promise.resolve(false)
-  }
   return scheduleRendererReload(contents, { ignoreCache: false, requireSaved: false, navigate })
 }
 
@@ -246,6 +243,9 @@ async function scheduleRendererReload(
     return false
   }
   const existing = reloads.get(contents)
+  if (existing && options.navigate) {
+    return false
+  }
   if (existing) {
     existing.options.ignoreCache ||= options.ignoreCache
     // An explicit Reload keeps its escape hatch even when it joins automatic recovery.
@@ -264,10 +264,10 @@ async function scheduleRendererReload(
       coordinator?.cancelPrepared()
       return false
     }
-    if (outcome === 'failed') {
+    if (outcome === 'failed' && !options.navigate?.restore) {
       throw new Error('Renderer reload was canceled because its state could not be saved.')
     }
-    if (outcome === 'superseded' || contents.isDestroyed()) {
+    if ((outcome === 'superseded' && !options.navigate?.restore) || contents.isDestroyed()) {
       return false
     }
     if (options.replacedByClose || options.canReload?.() === false) {
@@ -279,7 +279,7 @@ async function scheduleRendererReload(
       ignoreCache: options.ignoreCache
     })
     if (options.navigate) {
-      options.navigate()
+      options.navigate.start()
     } else if (options.ignoreCache) {
       contents.reloadIgnoringCache()
     } else {

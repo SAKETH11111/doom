@@ -3,7 +3,7 @@ import { errorMessage } from '#shared/errors/error-message'
 import { mainWindow } from '../app-window-registry'
 import { readClipboardPasteContent } from '../clipboard/clipboard-paste-content'
 import { navigateWithRendererCheckpoint } from '../renderer-relays/native-unload-coordinator'
-import { guardFrontendRestore, loadFrontend } from './load'
+import { guardFrontendRestore, isCustomFrontend, loadFrontend } from './load'
 import { checkFrontend, lastFrontend, resolveFrontend, saveFrontend, type Frontend } from './source'
 
 async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
@@ -81,9 +81,13 @@ async function switchFrontend(restore: boolean): Promise<void> {
     }
     // The checkpoint guards the start of navigation. Never hold the lock on a page's load event.
     let load: Promise<void> | undefined
-    const navigated = await navigateWithRendererCheckpoint(window.webContents, () => {
-      if (current()) {
-        load = loadFrontend(window, frontend)
+    const navigated = await navigateWithRendererCheckpoint(window.webContents, {
+      // A broken frontend cannot veto the user's escape. Still request a save first.
+      restore: restore && isCustomFrontend(window),
+      start: () => {
+        if (current()) {
+          load = loadFrontend(window, frontend)
+        }
       }
     })
     if (!navigated) {
