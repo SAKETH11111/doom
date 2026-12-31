@@ -9,7 +9,7 @@ import { join } from 'node:path'
 if (process.platform !== 'darwin') {
   throw new Error('Build Doom on macOS')
 }
-const root = join(homedir(), '.cache', 'doom-build')
+const root = process.env.DOOM_BUILD_DIR ?? join(homedir(), '.cache', 'doom-build')
 mkdirSync(root, { recursive: true })
 const stage = mkdtempSync(join(root, 'local-'))
 const output = join(stage, 'dist')
@@ -48,20 +48,16 @@ const archive = await downloadArtifact({
   checksums: require('electron/checksums.json')
 })
 run('ditto', '-x', '-k', archive, join(stage, 'mas'))
-run('pnpm', 'run', 'build:packages')
-run(process.execPath, 'config/scripts/cli-build/build-cli.mjs')
-run(
-  process.execPath,
-  'config/scripts/cli-build/verify-cli-bin.mjs',
-  '--fix-executable',
-  '--fix-package-json'
-)
-run(
-  process.execPath,
-  'config/scripts/desktop-build/execution/run-electron-vite-build.mjs',
-  '--config',
-  'config/doom/electron.vite.config.ts'
-)
+if (process.argv.includes('--package-only')) {
+  const { ensureUnpackagedProviderExec } =
+    await import('../scripts/native-build/posix/unpackaged-provider-exec.mjs')
+  const { buildHostProcessQueryMacos } =
+    await import('../scripts/native-build/macos/build-process-query-macos.mjs')
+  ensureUnpackagedProviderExec()
+  buildHostProcessQueryMacos()
+} else {
+  run(process.execPath, 'config/doom/assets.mjs')
+}
 copyFileSync('config/doom/start.cjs', 'out/start.cjs')
 const icon = createCanvas(1024, 1024)
 icon.getContext('2d').drawImage(await loadImage('config/doom/icon.svg'), 0, 0)
