@@ -11,7 +11,7 @@ import { installDraftHost } from './draft-host'
 import { setMainDocument } from './document'
 import type { Frontend } from './source'
 import { mainWindow } from '../app-window-registry'
-import { prepare, remember, type Trial } from './versions'
+import { prepare, remember, type Trial, type Version } from './versions'
 
 const active = new WeakMap<BrowserWindow, Frontend | null>()
 
@@ -77,6 +77,7 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
   }
 }
 
+const running = new WeakMap<BrowserWindow, Version>()
 const watches = new WeakMap<BrowserWindow, () => void>()
 const attempts = new WeakMap<BrowserWindow, symbol>()
 
@@ -84,7 +85,9 @@ const attempts = new WeakMap<BrowserWindow, symbol>()
 const restoring = new WeakMap<BrowserWindow, Promise<void>>()
 function normal(window: BrowserWindow, explain: boolean): Promise<void> {
   const pending = restoring.get(window)
-  if (pending) return pending
+  if (pending) {
+    return pending
+  }
   const promise = restoreNormal(window, explain).finally(() => restoring.delete(window))
   restoring.set(window, promise)
   return promise
@@ -122,10 +125,13 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   let pulse: ReturnType<typeof setTimeout>
   let stopped = false
   let healthy = false
+  let lastResponse = 0
+  let generation = 0
   const cancel = (): void => {
     stopped = true
     clearTimeout(timer)
     clearTimeout(pulse)
+    running.delete(window)
     watches.delete(window)
     contents.off('render-process-gone', gone)
     window.off('closed', closed)
@@ -133,7 +139,7 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   }
   const closed = (): void => {
     cancel()
-    if (healthy && version.id) {
+    if (healthy && version.id && Date.now() - lastResponse < 2600) {
       try {
         remember({ current: version, previous: fallback.current, rejected: trial.rejected })
       } catch {
@@ -164,10 +170,24 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
     }
   }
   const gone = (): void => recover(false)
-  const probe = (): void => {
+  // After sleep or a blocked main loop, give a new request a full chance to return.
+  const confirm = (): void => {
     if (stopped) {
       return
     }
+    clearTimeout(pulse)
+    if (contents.isDevToolsOpened()) {
+      timer = setTimeout(confirm, 1500)
+      return
+    }
+    timer = setTimeout(() => recover(true), 1400)
+    probe()
+  }
+  function probe(): void {
+    if (stopped) {
+      return
+    }
+    const request = ++generation
     void contents
       .executeJavaScriptInIsolatedWorld(1001, [
         {
@@ -180,21 +200,23 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
       ])
       .then(
         (ready) => {
-          if (stopped) {
+          if (stopped || request !== generation) {
             return
           }
           if (ready) {
+            lastResponse = Date.now()
+            running.set(window, version)
             if (!healthy) {
               healthy = true
               complete.resolve()
             }
             clearTimeout(timer)
-            timer = setTimeout(() => recover(true), 2800)
+            timer = setTimeout(confirm, 1600)
           }
           pulse = setTimeout(probe, ready ? 900 : 200)
         },
         () => {
-          if (!stopped) {
+          if (!stopped && request === generation) {
             pulse = setTimeout(probe, 250)
           }
         }
@@ -207,7 +229,7 @@ function supervise(window: BrowserWindow, trial: Trial): Promise<void> {
   window.once('closed', closed)
   app.once('will-quit', closed)
   contents.prependOnceListener('render-process-gone', gone)
-  timer = setTimeout(() => recover(true), 3600)
+  timer = setTimeout(confirm, 2400)
   void navigate(window, frontend).then(probe, () => recover(false))
   return complete.promise
 }
@@ -221,7 +243,7 @@ export async function loadFrontend(window: BrowserWindow, choice?: Frontend | nu
     return normal(window, false)
   }
   try {
-    const trial = await prepare(choice)
+    const trial = await prepare(choice, running.get(window))
     if (window.isDestroyed() || attempts.get(window) !== attempt) {
       return
     }
@@ -235,17 +257,18 @@ export async function loadFrontend(window: BrowserWindow, choice?: Frontend | nu
       return
     }
     console.warn('[frontend] Could not activate custom interface', error)
-    try {
-      remember({})
-    } finally {
-      await normal(window, true)
-    }
+    forgetFrontend(window)
+    await normal(window, true)
   }
 }
 
 export function forgetFrontend(window: BrowserWindow): void {
   watches.get(window)?.()
-  remember({})
+  try {
+    remember({})
+  } catch (error) {
+    console.warn('[frontend] Could not save Restore', error)
+  }
 }
 
 // Same-process file navigation cannot commit while the old renderer is stuck in script.

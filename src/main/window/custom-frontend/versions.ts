@@ -109,8 +109,10 @@ function local(version: Version): Frontend {
   }
 }
 
-export async function prepare(frontend?: Frontend): Promise<Trial | undefined> {
-  const { current, previous, rejected } = await saved()
+export async function prepare(frontend?: Frontend, running?: Version): Promise<Trial | undefined> {
+  const selection = await saved()
+  const { previous, rejected } = selection
+  const current = running ?? selection.current
   if (!frontend && !current) {
     return
   }

@@ -27,18 +27,25 @@ if (process.env.DOOM_TRIAL === '1' && process.env.ORCA_BACKGROUND_LAUNCH === '1'
   dialog.showMessageBox = fail
   dialog.showMessageBoxSync = fail
   setTimeout(fail, 18000).unref()
-  app.on('browser-window-created', (_event,window) => {
-    window.on('show',fail)
-    window.webContents.on('did-finish-load', async ()=>{
-      if (!window.webContents.getURL().endsWith('/out/renderer/index.html')) return
-      for (let n=0;n<40;n++){
-        const ok=await window.webContents.executeJavaScript('!!window.api?.repos && document.body.innerText.length > 40').catch(()=>false)
-        if (ok && !window.isVisible()){
-          require('node:fs').writeFileSync(join(data,'trial-ready'),String(process.pid),{flag:'wx',mode:0o600})
+  app.on('browser-window-created', (_event, window) => {
+    window.on('show', fail)
+    window.webContents.on('did-finish-load', async () => {
+      if (!window.webContents.getURL().endsWith('/out/renderer/index.html')) {
+        return
+      }
+      for (let n = 0; n < 40; n++) {
+        const ok = await window.webContents
+          .executeJavaScript('!!window.api?.repos && document.body.innerText.length > 40')
+          .catch(() => false)
+        if (ok && !window.isVisible()) {
+          require('node:fs').writeFileSync(join(data, 'trial-ready'), String(process.pid), {
+            flag: 'wx',
+            mode: 0o600
+          })
           app.quit()
           return
         }
-        await new Promise(resolve=>setTimeout(resolve,200))
+        await new Promise((resolve) => setTimeout(resolve, 200))
       }
       fail()
     })

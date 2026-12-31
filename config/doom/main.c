@@ -1,6 +1,7 @@
 // Install the same inherited policy for Finder launches and the bundled CLI, before Electron starts.
 #include <errno.h>
 #include <fcntl.h>
+#include <mach-o/dyld.h>
 #include <sys/file.h>
 #include <limits.h>
 #include <pwd.h>
@@ -55,22 +56,31 @@ int main(int argc, char **argv) {
     if (probe && (!*probe || strlen(probe) != 12 || strspn(probe, "0123456789abcdef") != 12 ||
                   !offline || strcmp(offline, "1") || !getenv("ORCA_BACKGROUND_LAUNCH") ||
                   strcmp(getenv("ORCA_BACKGROUND_LAUNCH"), "1"))) return 1;
+    if (!probe) {
+        char activity[PATH_MAX];
+        if (snprintf(activity, sizeof activity, "%s/Applications/.doom-delivery.noindex/activity", account) >= sizeof activity) return 1;
+        int lock = open(activity, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (lock >= 0) {
+            if (flock(lock, LOCK_SH | LOCK_NB)) {
+                if (errno != EWOULDBLOCK) return 1;
+                char executable[PATH_MAX];
+                uint32_t size = sizeof executable;
+                if (_NSGetExecutablePath(executable, &size) || flock(lock, LOCK_SH)) return 1;
+                // An exchange may have replaced our loaded image while we waited.
+                close(lock);
+                execv(executable, argv);
+                return 1;
+            }
+        } else if (errno != ENOENT) {
+            return 1;
+        }
+    }
     const char *params[] = {"ACCOUNT", account, "OFFLINE", offline ? offline : "0",
                             "PROBE", probe ? "1" : "0", NULL};
     char *error = NULL;
     if (sandbox_init_with_parameters(policy, 0, params, &error)) {
         fprintf(stderr, "Cannot isolate Doom: %s\n", error ? error : strerror(errno));
         return 1;
-    }
-    if (!probe) {
-        char activity[PATH_MAX];
-        if (snprintf(activity, sizeof activity, "%s/Applications/.doom-delivery.noindex/activity", account) >= sizeof activity) return 1;
-        int lock = open(activity, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-        if (lock >= 0) {
-            if (flock(lock, LOCK_SH)) return 1;
-        } else if (errno != ENOENT) {
-            return 1;
-        }
     }
     int trial = probe && getenv("DOOM_TRIAL") && !strcmp(getenv("DOOM_TRIAL"), "1");
     if (probe) snprintf(root, sizeof root, "%s/.cache/dm-%s", account, probe);
@@ -90,7 +100,9 @@ int main(int argc, char **argv) {
         environ = empty;
         if (trial) setenv("DOOM_TRIAL", "1", 1);
         if (background) setenv("ORCA_BACKGROUND_LAUNCH", "1", 1);
-        setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin", 1);
+        char path[PATH_MAX + 64];
+        snprintf(path, sizeof path, "%s/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin", home);
+        if (setenv("PATH", path, 1)) return 1;
         setenv("SHELL", "/bin/zsh", 1);
         setenv("USER", pw->pw_name, 1);
         setenv("LOGNAME", pw->pw_name, 1);

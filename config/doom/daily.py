@@ -13,6 +13,7 @@ import tempfile
 import time
 
 sys.dont_write_bytecode = True
+from delivery import release
 from promotion import Installation
 from repair import repair
 
@@ -234,6 +235,7 @@ def update(mode):
     if mode == "promote":
         git("cat-file", "-e", f"{before}:config/doom/daily.py")
         actions_off()
+        release.deliver(before)
         if git("merge-base", before, upstream) == upstream:
             return "Doom already includes this upstream revision."
 
@@ -241,8 +243,11 @@ def update(mode):
         preflight(tree, upstream)
         if mode == "check":
             return
+        if release.enabled():
+            release.stage(bundle, candidate)
         installed.publish(bundle, before, candidate, remote,
                           lambda: push(tree, before, candidate))
+        release.deliver(candidate)
 
     try:
         candidate = gate(base, upstream, finish)

@@ -104,10 +104,12 @@ async function switchFrontend(restore: boolean): Promise<void> {
     }
     await load
     if (current() && frontend) {
-      await saveFrontend(frontend)
+      await saveFrontend(frontend).catch(() =>
+        console.warn('[frontend] Could not save last source')
+      )
     }
     if (saveFailed) {
-      throw new Error('The bundled frontend is active, but the last source could not be forgotten.')
+      console.warn('[frontend] Restored but could not clear the last source')
     }
   } catch (error) {
     if (current() && !window.webContents.isCrashed()) {
