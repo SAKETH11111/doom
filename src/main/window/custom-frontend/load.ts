@@ -2,6 +2,11 @@ import { app, type BrowserWindow, type Event } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { installRendererHangStackPolicy } from '../../hang-watchdog/renderer-hang-stack-policy'
 import { desktopRendererHtmlPath } from '../desktop-bundle-paths'
+import { markRecoveryReloadInFlight } from '../../startup/main-window/main-window-lifecycle-flags'
+import { mainWindowLoadErrorCode } from '../renderer-recovery/main-window-load-error-code'
+import { isRendererDocumentNavigation } from '../security/renderer-document-navigation'
+import { beginFrontendNavigation } from './navigation'
+import { installFrontendRecoveryMenu } from './recovery-menu'
 import { installDraftHost } from './draft-host'
 import { setMainDocument } from './document'
 import type { Frontend } from './source'
@@ -17,16 +22,51 @@ async function navigate(window: BrowserWindow, frontend: Frontend | null): Promi
   if (restoring) {
     contents.on('will-prevent-unload', allowRestore)
   }
-  if (app.isPackaged && !active.has(window)) {
-    installDraftHost(contents)
+  if (!active.has(window)) {
+    installFrontendRecoveryMenu(window, () => !!active.get(window))
+    if (app.isPackaged) {
+      installDraftHost(contents)
+    }
+    // A dev reload or redirect may also leave the old document's in-process terminals unattached.
+    contents.prependListener('did-finish-load', () => {
+      if (active.get(window)) {
+        markRecoveryReloadInFlight(contents.id)
+      }
+    })
+  }
+  const end = frontend || restoring ? beginFrontendNavigation(contents, url) : undefined
+  const protectRestoredPtys = (): void => markRecoveryReloadInFlight(contents.id)
+  if (restoring) {
+    contents.prependOnceListener('did-finish-load', protectRestoredPtys)
   }
   setMainDocument(contents, url)
   installRendererHangStackPolicy(contents, url)
   active.set(window, frontend)
+  let approvedLoads = 0
+  const onStart = (
+    event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>
+  ): void => {
+    if (
+      event.isMainFrame &&
+      !event.isSameDocument &&
+      isRendererDocumentNavigation(url, event.url)
+    ) {
+      approvedLoads++
+    }
+  }
+  contents.on('did-start-navigation', onStart)
   try {
     await window.loadURL(url)
     contents.navigationHistory.clear()
+  } catch (error) {
+    // A page may replace itself before loadURL resolves. Never replace its approved successor.
+    if (!frontend || approvedLoads < 2 || mainWindowLoadErrorCode(error) !== 'ERR_ABORTED') {
+      throw error
+    }
   } finally {
+    end?.()
+    contents.off('did-start-navigation', onStart)
+    contents.off('did-finish-load', protectRestoredPtys)
     contents.off('will-prevent-unload', allowRestore)
   }
 }

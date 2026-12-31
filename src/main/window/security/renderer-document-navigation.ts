@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { reloadDocument } from '../custom-frontend/navigation'
 
 /** Preload privilege boundary: exact file host/path (query/hash may vary), or same HTTP(S) origin. Broadening this grants foreign pages the Orca bridge. */
 export function isRendererDocumentNavigation(currentUrl: string, nextUrl: string): boolean {
@@ -54,7 +55,7 @@ export function registerRendererDocumentNavigation(
     if (
       isMainFrame &&
       !isSameDocument &&
-      isRendererDocumentNavigation(webContents.getURL(), url) &&
+      isRendererDocumentNavigation(reloadDocument(webContents), url) &&
       !fenceActive
     ) {
       fenceActive = true

@@ -1,3 +1,4 @@
+import { assertDesktopDocument } from './api/desktop-document'
 import { contextBridge, ipcRenderer } from 'electron'
 import { HIDDEN_WINDOW_FRAME_PUMP_STOP_CHANNEL } from '../shared/app-lifecycle/windows/hidden-window-frame-pump'
 import { installHiddenWindowFramePump } from './renderer/hidden-window-frame-pump'
@@ -105,14 +106,7 @@ import { mobileApi } from './api/mobile/mobile-bridge'
 import { agentStatusApi } from './api/agent-status/agent-status-bridge'
 import { speechApi } from './api/speech/speech-bridge'
 
-// Opaque documents and Chromium error pages do not pass through the main-frame request gate.
-if (
-  process.isMainFrame === false ||
-  (window.location && !['file:', 'http:', 'https:'].includes(window.location.protocol))
-) {
-  throw new Error('Refusing desktop access for this document.')
-}
-
+assertDesktopDocument()
 installBrowserFindListener()
 
 const telemetryTrackApi: PreloadApi['telemetryTrack'] = (name, props) =>

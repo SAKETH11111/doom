@@ -37,7 +37,7 @@ async function choose(window: BrowserWindow): Promise<Frontend | undefined> {
     detail: [
       frontend.source,
       'It can read conversations and files, access connected hosts and run commands. This includes future changes and any server that later uses the same address.',
-      'The main window will reload. After restarting, choose “Use Last Source” to review this choice again.'
+      `The main window will reload. If the page is blank, restore from View or press ${process.platform === 'darwin' ? '⌘⌥⇧R' : 'Ctrl+Alt+Shift+R'}.`
     ].join('\n\n'),
     buttons: ['Trust and Use', 'Cancel'],
     defaultId: 1,
@@ -115,6 +115,10 @@ async function switchFrontend(restore: boolean): Promise<void> {
 export function customFrontendMenuItems(): MenuItemConstructorOptions[] {
   return [
     { label: 'Use Custom Frontend…', click: () => void switchFrontend(false) },
-    { label: 'Restore Bundled Frontend', click: () => void switchFrontend(true) }
+    {
+      label: 'Restore Bundled Frontend',
+      accelerator: 'CmdOrCtrl+Alt+Shift+R',
+      click: () => void switchFrontend(true)
+    }
   ]
 }

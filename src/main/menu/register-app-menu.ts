@@ -235,6 +235,7 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
   }
 
   const viewMenu: Electron.MenuItemConstructorOptions = {
+    id: 'view',
     label: translateMain('menu.view', 'View'),
     submenu: [
       ...createAppMenuReloadAndDevToolsItems({
