@@ -182,6 +182,10 @@ function installFlushOnHide(): void {
     return
   }
   flushOnHideInstalled = true
+  window.api?.app?.onAutomaticUnload?.(() => {
+    flushNativeChatComposerDrafts()
+    return nativeChatComposerDraftWritesSettled()
+  })
   window.addEventListener('pagehide', journalUnconfirmed)
   window.addEventListener('beforeunload', journalUnconfirmed)
   document.addEventListener('visibilitychange', journalWhenHidden)

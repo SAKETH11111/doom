@@ -5,8 +5,14 @@ import { getProxySessionApplicationReadiness } from './proxy-settings'
 const PROXIED_SCHEME = /^(?:https?|wss?):/i
 
 /** Hold requests until the session's newest proxy policy settles. */
-export function installElectronProxyRequestGuard(proxySession: Session): void {
+export function installElectronProxyRequestGuard(
+  proxySession: Session,
+  allowRequest?: (details: Electron.OnBeforeRequestListenerDetails) => boolean
+): void {
   proxySession.webRequest.onBeforeRequest((details, callback) => {
+    if (allowRequest?.(details) === false) {
+      return callback({ cancel: true })
+    }
     if (!PROXIED_SCHEME.test(details.url)) {
       callback({})
       return

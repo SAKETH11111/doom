@@ -1,5 +1,6 @@
 // Use IndexedDB so drafts do not compete with settings for localStorage quota.
 
+import { createCustomFrontendDraftStorage } from './custom-frontend-draft-storage'
 import type { JSONContent } from '@tiptap/react'
 import type { PendingPaneEdit } from './native-chat-pane-draft-edits'
 import {
@@ -179,6 +180,9 @@ export function createMemoryNativeChatComposerDraftStorage(): NativeChatComposer
 let storage: NativeChatComposerDraftStorage | null = null
 
 export function nativeChatComposerDraftStorage(): NativeChatComposerDraftStorage {
+  if (!storage && typeof window !== 'undefined' && window.api?.app?.customFrontendDrafts) {
+    storage = createCustomFrontendDraftStorage(window.api.app.customFrontendDrafts)
+  }
   storage ??=
     typeof indexedDB === 'undefined'
       ? createMemoryNativeChatComposerDraftStorage()

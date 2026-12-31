@@ -1,5 +1,6 @@
-import type { WebContents } from 'electron'
+import { app, type WebContents } from 'electron'
 import { hasFullTrustWindow, windowOfSender } from '../../window/app-window-registry'
+import { mainDocumentTrust } from '../../window/custom-frontend/document'
 
 export type FullTrustRendererSender = Pick<WebContents, 'id' | 'isDestroyed' | 'getType' | 'getURL'>
 
@@ -8,17 +9,16 @@ export function isFullTrustRendererSender(sender: FullTrustRendererSender): bool
   if (sender.isDestroyed() || sender.getType() !== 'window') {
     return false
   }
-  // A registered window is trusted by its kind alone, so the dev fallback can never admit a companion.
   const entry = windowOfSender(sender)
   if (entry) {
-    return entry.trust === 'full'
+    return entry.trust === 'full' && mainDocumentTrust(sender.id, sender.getURL()) !== false
   }
   if (hasFullTrustWindow()) {
     return false
   }
 
   const rendererUrl = process.env.ELECTRON_RENDERER_URL
-  if (!rendererUrl) {
+  if (!rendererUrl || (process.type === 'browser' && app.isPackaged)) {
     // Packaged builds trust only registered full windows, never arbitrary file:// documents.
     return false
   }

@@ -1,8 +1,7 @@
 import { app, BrowserWindow, nativeTheme, powerMonitor, screen } from 'electron'
 import { release } from 'node:os'
-import { pathToFileURL } from 'node:url'
-import { desktopPreloadPath, desktopRendererHtmlPath } from './desktop-bundle-paths'
-import { installRendererHangStackPolicy } from '../hang-watchdog/renderer-hang-stack-policy'
+import { desktopPreloadPath } from './desktop-bundle-paths'
+import { loadFrontend } from './custom-frontend/load'
 import { getAppIconPath } from './desktop-integration/app-icon'
 import { getLoadedBrowserHub, whenBrowserHubLoaded } from '../browser/hub/browser-hub-loader'
 import { flushStartedBrowserSessionCookiesBeforeExit } from '../browser/loaded-browser-singletons'
@@ -51,16 +50,7 @@ import { ELECTRON_EMITTER_MAX_LISTENERS_PER_EVENT } from './electron-emitter-lis
 import { setUnreadDockBadgeCount } from '../dock/unread-badge'
 
 export function loadMainWindow(mainWindow: BrowserWindow, observer?: MainWindowLoadObserver): void {
-  installRendererHangStackPolicy(
-    mainWindow.webContents,
-    !app.isPackaged && process.env.ELECTRON_RENDERER_URL
-      ? process.env.ELECTRON_RENDERER_URL
-      : pathToFileURL(desktopRendererHtmlPath('index.html')).href
-  )
-  const load =
-    !app.isPackaged && process.env.ELECTRON_RENDERER_URL
-      ? mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-      : mainWindow.loadFile(desktopRendererHtmlPath('index.html'))
+  const load = loadFrontend(mainWindow)
   // Observe each load promise so failures cannot leave recovery waiting silently.
   load.then(
     () => observer?.onLoaded?.(),
@@ -159,7 +149,7 @@ export function createMainWindow(
         windowMaterial,
         pumpHiddenFrames,
         hasNativeTitleBarOverlay
-      )
+      ).concat(app.isPackaged ? ['--orca-file-drafts'] : [])
     }
   })
   rememberWindowMaterial(mainWindow, windowMaterial)

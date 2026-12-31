@@ -2,6 +2,7 @@ import { app, session } from 'electron'
 import { configureMacMenuDeadKeyGuard } from '../menu/macos-menu-dead-key'
 import * as activation from '../window/activation/foreground-activation-policy'
 import { applyElectronProxySettings } from '../network/proxy-settings'
+import { allowMainDocumentRequest } from '../window/custom-frontend/document'
 import { installElectronProxyRequestGuard } from '../network/electron-proxy-request-guard'
 import { handleElectronProxyLogin } from '../network/electron-proxy-credentials'
 import { setNodeDistMirrorSettingReader } from '../node-runtime/node-dist-mirror-setting'
@@ -57,7 +58,7 @@ export async function initializeReadyFoundation(): Promise<void> {
     serveWithoutDesktopWindow: state.isServeMode,
     warn: console.warn
   })
-  installElectronProxyRequestGuard(session.defaultSession)
+  installElectronProxyRequestGuard(session.defaultSession, allowMainDocumentRequest)
   app.on('login', (event, webContents, details, authInfo, callback) => {
     handleElectronProxyLogin(
       event,
@@ -181,7 +182,7 @@ export async function initializeReadyFoundation(): Promise<void> {
       console.warn('[proxy] Failed to apply network proxy settings')
     }
   )
-  installElectronProxyRequestGuard(session.defaultSession)
+  installElectronProxyRequestGuard(session.defaultSession, allowMainDocumentRequest)
   void state.initialProxyApplicationReady.then(async () => {
     if (app.isPackaged) {
       const { scheduleBunAotPolicyLiveUpdates } =
